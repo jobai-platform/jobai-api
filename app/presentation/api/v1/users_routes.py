@@ -1,18 +1,20 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
 
+from app.application.users.avatar_use_cases import UploadAvatarCommand
 from app.core.dependency import (
     CreateCandidateWithFreemiumDep,
     UserServiceDep,
 )
-from app.domain.common.exceptions import NotFoundError
+from app.domain.common.exceptions import BadRequestError, NotFoundError
 from app.presentation.api.mappers.users_mapper import (
     to_candidate_read as to_user_read,
     to_domain_candidate as to_domain_user,
 )
 from app.presentation.api.v1.schemas.users import (
+    AvatarUploadResponse,
     UserCreate,
     UserRead,
     UserUpdate,
@@ -70,6 +72,7 @@ async def get_user_count(
     total = await service.count_users()
     return UsersCountResponse(total=total)
 
+
 @router.get(
     "/me",
     status_code=status.HTTP_200_OK,
@@ -79,7 +82,7 @@ async def get_user_count(
     responses={
         200: {"model": UserRead, "description": "Current user information"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def get_me(
     current_user_id: CurrentUserIdDep,
@@ -100,6 +103,39 @@ async def get_me(
     return to_user_read(user)
 
 
+@router.post(
+    "/me/avatar",
+    response_model=AvatarUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload my avatar",
+    description="Upload a JPEG, PNG, or WebP avatar (max 5 MB). Replaces the existing avatar.",
+)
+async def upload_my_avatar(
+    file: UploadFile,
+    current_user_id: Annotated[UUID, Depends(get_current_user_id)],
+    service: UserServiceDep,
+) -> AvatarUploadResponse:
+    data = await file.read()
+    try:
+        result = await service.upload_avatar(
+            UploadAvatarCommand(
+                user_id=current_user_id,
+                content_type=file.content_type or "application/octet-stream",
+                data=data,
+            )
+        )
+    except BadRequestError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.code) from None
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
+    return AvatarUploadResponse(
+        key=result.key,
+        url=result.url,
+        size=result.size,
+        content_type=result.content_type,
+    )
+
+
 @router.get(
     "/{user_id}",
     status_code=status.HTTP_200_OK,
@@ -111,7 +147,7 @@ async def get_me(
         200: {"model": UserRead, "description": "The requested user"},
         400: {"description": "Invalid user ID"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def get_user_by_id(
     user_id: UUID,
@@ -133,7 +169,7 @@ async def get_user_by_id(
     responses={
         201: {"model": UserRead, "description": "The created user"},
         400: {"description": "Invalid input data"},
-    }
+    },
 )
 async def create_user(
     payload: UserCreate,
@@ -141,6 +177,7 @@ async def create_user(
 ) -> UserRead:
     # Convert string role to CandidateRole enum
     from app.domain.users.entities import CandidateRole
+
     try:
         role_enum = CandidateRole(payload.role)
     except ValueError:
@@ -170,7 +207,7 @@ async def create_user(
         200: {"model": UserRead, "description": "The updated user"},
         400: {"description": "Invalid input data"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def update_user(
     user_id: UUID,
@@ -178,8 +215,7 @@ async def update_user(
     service: UserServiceDep,
 ) -> UserRead:
     updated_user = await service.update_user(
-        user_id=user_id,
-        partial_candidate=to_domain_user(payload, user_id=user_id)
+        user_id=user_id, partial_candidate=to_domain_user(payload, user_id=user_id)
     )
     return to_user_read(updated_user)
 
@@ -193,7 +229,7 @@ async def update_user(
     responses={
         204: {"description": "User deleted successfully"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def delete_user(
     user_id: UUID,

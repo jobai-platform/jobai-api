@@ -3,6 +3,8 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.application.billing.use_cases import AssignFreemiumOnSignupUseCase
+from app.application.storage.ports import StorageGateway, UploadedFile
+from app.application.users.avatar_use_cases import UploadAvatarCommand, UploadAvatarUseCase
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
 from app.application.users.ports import PasswordHasher, UserRepository
 from app.domain.common.exceptions import BadRequestError, ConflictError, NotFoundError
@@ -18,16 +20,18 @@ class CandidateService:
     - Raises domain-friendly AppErrors exceptions for consistent HTTP mapping
       in Presentation layer (FastAPI exceptions handlers).
     """
+
     def __init__(
         self,
         user_repo: UserRepository,
         pwd_hasher: PasswordHasher,
         profile_repo: CandidateProfileRepository | None = None,
+        storage: StorageGateway | None = None,
     ):
         self.repo = user_repo
         self.pwd_hasher = pwd_hasher
         self._profile_repo = profile_repo
-
+        self._avatar_use_case = UploadAvatarUseCase(user_repo, storage) if storage else None
 
     def _to_email_vo(self, email: str | Email) -> Email:
         """
@@ -38,7 +42,6 @@ class CandidateService:
         if isinstance(email, Email):
             return email
         return Email.from_raw(email)
-
 
     async def register(
         self,
@@ -138,6 +141,11 @@ class CandidateService:
         """
         return await self.repo.count()
 
+    async def upload_avatar(self, command: UploadAvatarCommand) -> UploadedFile:
+        if self._avatar_use_case is None:
+            raise RuntimeError("Avatar storage is not configured")
+        return await self._avatar_use_case.execute(command)
+
     async def update_user(
         self,
         user_id: UUID,
@@ -171,6 +179,7 @@ class CandidateService:
             )
         # perform soft-delete via domain service
         from app.domain.common.domain_services import SoftDeleteService
+
         service = SoftDeleteService()
         deletion = service.mark_deleted(existing_user)
 

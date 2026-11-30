@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
+
 class UserBase(BaseModel):
     email: EmailStr
     username: str | None = None
@@ -32,6 +33,13 @@ class UserUpdate(BaseModel):
     last_name: str | None = None
     is_active: bool | None = None
     role: str | None = None
+
+
+class AvatarUploadResponse(BaseModel):
+    key: str
+    url: str
+    size: int
+    content_type: str
 
 
 class UsersCountResponse(BaseModel):

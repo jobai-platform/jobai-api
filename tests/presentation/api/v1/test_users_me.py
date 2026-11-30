@@ -1,5 +1,15 @@
+import io
+from unittest.mock import AsyncMock
 import uuid
+
 import pytest
+
+from app.application.storage.ports import UploadedFile
+from app.application.users.use_cases import UserService
+from app.core.dependency import get_user_service
+from app.main import app
+
+_PNG = b"\x89PNG\r\n\x1a\nfake-png"
 
 
 @pytest.mark.asyncio
@@ -48,3 +58,49 @@ async def test_get_me_returns_current_user(client, create_user_in_db, jwt_servic
     data = response.json()
     assert data["id"] == str(user.id)
     assert data["email"] == "me@example.com"
+
+
+@pytest.mark.asyncio
+async def test_upload_my_avatar_returns_201(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(email="avatar-me@example.com", password="securepassword")
+    token = jwt_service.create_access_token(subject=str(user.id), extra={"role": "user", "email": user.email})
+    fake_service = AsyncMock(spec=UserService)
+    fake_service.upload_avatar.return_value = UploadedFile(
+        key=f"avatars/{user.id}/avatar.png",
+        url="http://localhost:9000/jobai-avatars/avatars/avatar.png",
+        size=len(_PNG),
+        content_type="image/png",
+    )
+    app.dependency_overrides[get_user_service] = lambda: fake_service
+
+    response = await client.post(
+        "/api/v1/users/me/avatar",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("avatar.png", io.BytesIO(_PNG), "image/png")},
+    )
+
+    app.dependency_overrides.pop(get_user_service, None)
+
+    assert response.status_code == 201
+    assert response.json()["content_type"] == "image/png"
+
+
+@pytest.mark.asyncio
+async def test_upload_my_avatar_rejects_invalid_file(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(email="avatar-invalid@example.com", password="securepassword")
+    token = jwt_service.create_access_token(subject=str(user.id), extra={"role": "user", "email": user.email})
+    fake_service = AsyncMock(spec=UserService)
+    from app.domain.common.exceptions import BadRequestError
+
+    fake_service.upload_avatar.side_effect = BadRequestError(code="invalid_file_type", details="unsupported")
+    app.dependency_overrides[get_user_service] = lambda: fake_service
+
+    response = await client.post(
+        "/api/v1/users/me/avatar",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("avatar.gif", io.BytesIO(b"GIF89a"), "image/gif")},
+    )
+
+    app.dependency_overrides.pop(get_user_service, None)
+
+    assert response.status_code == 400

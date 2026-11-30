@@ -198,30 +198,42 @@ def get_logout_use_case(
         refresh_token_repo=refresh_token_repo,
     )
 
+
 # ---------------------------------------------------------------------------
 # Candidate Profile - factories
 # ---------------------------------------------------------------------------
 def get_candidate_profile_repository(session: DbSession) -> CandidateProfileRepository:
     return SQLAlchemyCandidateProfileRepository(session=session)
 
+
 def get_candidate_profile_use_case(
     repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
 ) -> GetCandidateProfileUseCase:
     return GetCandidateProfileUseCase(repo=repo)
+
 
 def get_upsert_candidate_profile_use_case(
     repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
 ) -> UpsertCandidateProfileUseCase:
     return UpsertCandidateProfileUseCase(repo=repo)
 
+
+def get_storage_gateway() -> StorageGateway:
+    from app.infrastructure.storage.s3_gateway import S3StorageGateway
+
+    return S3StorageGateway()
+
+
 def get_user_service(
     repo: Annotated[UserRepository, Depends(get_user_repository)],
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
+    storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> UserService:
     return UserService(
         user_repo=repo,
         pwd_hasher=PasswordServiceAdapter(),
         profile_repo=profile_repo,
+        storage=storage,
     )
 
 
@@ -253,8 +265,10 @@ def get_invoice_repository(session: DbSession) -> InvoiceRepository:
 def get_billing_gateway() -> BillingGateway:
     return StripeGateway()
 
+
 def get_transaction_manager(session: DbSession) -> SQLAlchemyTransactionManager:
     return SQLAlchemyTransactionManager(session=session)
+
 
 def get_assign_freemium_on_signup_use_case(
     subscription_repository: Annotated[
@@ -308,6 +322,7 @@ def get_register_use_case(
         candidate_provisioner=candidate_provisioner,
     )
 
+
 def get_create_checkout_session_use_case(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
     billing_gateway: Annotated[BillingGateway, Depends(get_billing_gateway)],
@@ -345,6 +360,7 @@ def get_handle_stripe_webhook_use_case(
 ) -> HandleStripeWebhookUseCase:
     return HandleStripeWebhookUseCase(subscription_repository=subscription_repository)
 
+
 def get_sync_stripe_prices_use_case(
     billing_gateway: Annotated[BillingGateway, Depends(get_billing_gateway)],
     billing_price_repository: Annotated[
@@ -357,6 +373,7 @@ def get_sync_stripe_prices_use_case(
         billing_price_repository=billing_price_repository,
     )
 
+
 # ---------------------------------------------------------------------------
 # Job Search - factories
 # ---------------------------------------------------------------------------
@@ -365,8 +382,10 @@ def get_job_scraper_gateway() -> JobScraperGateway:
 
     return LinkedInJobsScraperAdapter()
 
+
 def get_job_posting_repository(session: DbSession) -> JobPostingRepository:
     return JobPostingSQLAlchemyRepository(session=session)
+
 
 def get_search_jobs_use_case(
     scraper: Annotated[JobScraperGateway, Depends(get_job_scraper_gateway)],
@@ -377,28 +396,34 @@ def get_search_jobs_use_case(
         job_posting_repo=job_posting_repository,
     )
 
+
 def get_search_agent_repository(session: DbSession) -> SearchAgentRepository:
     return SQLAlchemySearchAgentRepository(session=session)
+
 
 def get_create_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> CreateSearchAgentUseCase:
     return CreateSearchAgentUseCase(repo=repo)
 
+
 def get_get_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> GetSearchAgentUseCase:
     return GetSearchAgentUseCase(repo=repo)
+
 
 def get_update_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> UpdateSearchAgentUseCase:
     return UpdateSearchAgentUseCase(repo=repo)
 
+
 def get_delete_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> DeleteSearchAgentUseCase:
     return DeleteSearchAgentUseCase(repo=repo)
+
 
 def get_run_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
@@ -406,25 +431,23 @@ def get_run_search_agent_use_case(
 ) -> RunSearchAgentUseCase:
     return RunSearchAgentUseCase(agent_repo=repo, search_jobs_use_case=search_uc)
 
+
 # ---------------------------------------------------------------------------
 # Storage — factories
 # ---------------------------------------------------------------------------
-def get_storage_gateway() -> StorageGateway:
-    from app.infrastructure.storage.s3_gateway import S3StorageGateway
-
-    return S3StorageGateway()
-
 def get_upload_cv_use_case(
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
     storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> UploadCVUseCase:
     return UploadCVUseCase(profile_repo=profile_repo, storage=storage)
 
+
 def get_delete_cv_use_case(
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
     storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> DeleteCVUseCase:
     return DeleteCVUseCase(profile_repo=profile_repo, storage=storage)
+
 
 # ---------------------------------------------------------------------------
 # LinkedIn OAuth — factories
@@ -434,6 +457,7 @@ def get_linkedin_oauth_adapter() -> LinkedInOAuthAdapter:
         client_id=settings.LINKEDIN_CLIENT_ID,
         client_secret=settings.LINKEDIN_CLIENT_SECRET,
     )
+
 
 def get_linkedin_oauth_use_case(
     user_repo: Annotated[UserRepository, Depends(get_user_repository)],
@@ -459,6 +483,8 @@ def get_linkedin_callback_use_case(
         freemium_use_case=freemium,
         profile_repo=profile_repo,
     )
+
+
 # ---------------------------------------------------------------------------
 # AI Analysis — composition root
 # ---------------------------------------------------------------------------

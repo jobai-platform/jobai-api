@@ -3,8 +3,12 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.application.billing.use_cases import AssignFreemiumOnSignupUseCase
-from app.application.storage.ports import StorageGateway, UploadedFile
-from app.application.users.avatar_use_cases import UploadAvatarCommand, UploadAvatarUseCase
+from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
+from app.application.users.avatar_use_cases import (
+    DownloadAvatarUseCase,
+    UploadAvatarCommand,
+    UploadAvatarUseCase,
+)
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
 from app.application.users.ports import PasswordHasher, UserRepository
 from app.domain.common.exceptions import BadRequestError, ConflictError, NotFoundError
@@ -27,11 +31,21 @@ class CandidateService:
         pwd_hasher: PasswordHasher,
         profile_repo: CandidateProfileRepository | None = None,
         storage: StorageGateway | None = None,
+        avatar_bucket: str = "jobai-avatars",
     ):
         self.repo = user_repo
         self.pwd_hasher = pwd_hasher
         self._profile_repo = profile_repo
-        self._avatar_use_case = UploadAvatarUseCase(user_repo, storage) if storage else None
+        self._avatar_use_case = (
+            UploadAvatarUseCase(user_repo, storage, bucket=avatar_bucket)
+            if storage
+            else None
+        )
+        self._download_avatar_use_case = (
+            DownloadAvatarUseCase(user_repo, storage, bucket=avatar_bucket)
+            if storage
+            else None
+        )
 
     def _to_email_vo(self, email: str | Email) -> Email:
         """
@@ -145,6 +159,11 @@ class CandidateService:
         if self._avatar_use_case is None:
             raise RuntimeError("Avatar storage is not configured")
         return await self._avatar_use_case.execute(command)
+
+    async def download_avatar(self, user_id: UUID) -> DownloadedFile:
+        if self._download_avatar_use_case is None:
+            raise RuntimeError("Avatar storage is not configured")
+        return await self._download_avatar_use_case.execute(user_id)
 
     async def update_user(
         self,

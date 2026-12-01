@@ -2,6 +2,11 @@ import importlib
 
 import pytest
 
+from app.core.config import _is_local_url
+
+_VALID_SECRET_KEY = "A7!production-secret-key-2026-xy"
+_VALID_PASSWORD_RESET_KEY = "B9#password-reset-signing-key-26"
+
 
 def test_settings_reads_ollama_base_url_from_env(monkeypatch):
     """GIVEN OLLAMA_BASE_URL is set in the environment
@@ -27,6 +32,126 @@ def test_settings_reads_app_env_from_env(monkeypatch):
     importlib.reload(config_module)
 
     assert config_module.Settings.APP_ENV == "preview"
+
+
+def test_settings_reads_environment_when_app_env_is_not_set(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_PASSWORD_RESET_KEY)
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    import app.core.config as config_module
+    importlib.reload(config_module)
+
+    assert config_module.Settings.APP_ENV == "production"
+
+
+def test_production_rejects_non_ollama_ai_provider(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_PASSWORD_RESET_KEY)
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    with pytest.raises(ValueError, match="AI providers must both be Ollama"):
+        import app.core.config as config_module
+        importlib.reload(config_module)
+
+
+def test_production_rejects_shared_password_reset_signing_key(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    with pytest.raises(ValueError, match="must be distinct"):
+        import app.core.config as config_module
+        importlib.reload(config_module)
+
+
+@pytest.mark.parametrize("variable", ["SECRET_KEY", "PASSWORD_RESET_SIGNING_KEY"])
+def test_production_rejects_short_signing_secrets(monkeypatch, variable):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_PASSWORD_RESET_KEY)
+    monkeypatch.setenv(variable, "short")
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    with pytest.raises(ValueError, match="strong production secret"):
+        import app.core.config as config_module
+        importlib.reload(config_module)
+
+
+def test_production_rejects_cors_origin_regex(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_PASSWORD_RESET_KEY)
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("CORS_ALLOW_ORIGIN_REGEX", ".*")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    with pytest.raises(ValueError, match="CORS_ALLOW_ORIGIN_REGEX is not allowed"):
+        import app.core.config as config_module
+        importlib.reload(config_module)
+
+
+@pytest.mark.parametrize("variable", ["S3_ENDPOINT_URL", "S3_PUBLIC_BASE_URL"])
+def test_production_rejects_local_s3_endpoints(monkeypatch, variable):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", _VALID_SECRET_KEY)
+    monkeypatch.setenv("PASSWORD_RESET_SIGNING_KEY", _VALID_PASSWORD_RESET_KEY)
+    monkeypatch.setenv("S3_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("S3_SECRET_KEY", "production-secret")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("S3_PUBLIC_BASE_URL", "https://cdn.example.com")
+    monkeypatch.setenv(variable, "https://localhost:9000")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://app.jobai.test")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
+    with pytest.raises(ValueError, match="S3 endpoints must not point to localhost"):
+        import app.core.config as config_module
+        importlib.reload(config_module)
 
 
 def test_settings_rejects_invalid_app_env(monkeypatch):
@@ -104,7 +229,7 @@ def test_settings_database_url_sync_defaults_to_database_url(monkeypatch):
     THEN the sync URL defaults to DATABASE_URL
     """
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://user:pass@host/db")
-    monkeypatch.delenv("DATABASE_URL_SYNC", raising=False)
+    monkeypatch.setenv("DATABASE_URL_SYNC", "")
 
     import app.core.config as config_module
     importlib.reload(config_module)
@@ -264,3 +389,29 @@ def test_settings_cors_allow_origins_rejects_wildcard_with_credentials(monkeypat
     with pytest.raises(ValueError, match="CORS_ALLOW_ORIGINS cannot contain"):
         import app.core.config as config_module
         importlib.reload(config_module)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:11434",
+        "https://localhost:11434",
+        "HTTPS://LOCALHOST:11434",
+        "http://127.0.0.1:11434",
+        "https://127.0.0.1:11434",
+        "http://[::1]:11434",
+    ],
+)
+def test_is_local_url_detects_localhost_regardless_of_scheme_or_case(url):
+    assert _is_local_url(url) is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://ollama.example.com:11434",
+        "https://app.jobai.test",
+    ],
+)
+def test_is_local_url_accepts_non_local_hosts(url):
+    assert _is_local_url(url) is False

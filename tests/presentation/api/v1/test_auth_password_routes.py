@@ -11,6 +11,7 @@ from app.core.dependency import (
     get_forgot_password_use_case,
     get_reset_password_use_case,
 )
+from app.domain.common.exceptions import BadRequestError
 from app.domain.users.password_reset_token import PasswordResetToken
 from app.domain.users.value_objects import Email
 from app.infrastructure.persistence.repositories.password_reset_token_sqlalchemy import (
@@ -38,7 +39,7 @@ class FakeForgotPasswordUseCase:
 
 @dataclass
 class FakeResetPasswordUseCase:
-    error: ValueError | None = None
+    error: Exception | None = None
     calls: list[dict[str, str]] = field(default_factory=list)
 
     async def execute(self, *, signed_token: str, new_password: str) -> None:
@@ -120,7 +121,10 @@ async def test_password_reset_returns_204_for_valid_request(api_client):
 @pytest.mark.asyncio
 async def test_password_reset_returns_uniform_400_for_invalid_token(api_client):
     use_case = FakeResetPasswordUseCase(
-        error=ValueError("Invalid or expired password reset token"),
+        error=BadRequestError(
+            code="invalid_password_reset_token",
+            details="Invalid or expired password reset token",
+        ),
     )
     app.dependency_overrides[get_reset_password_use_case] = lambda: use_case
 
@@ -131,7 +135,7 @@ async def test_password_reset_returns_uniform_400_for_invalid_token(api_client):
 
     assert response.status_code == 400
     assert response.json() == {
-        "code": "bad_request",
+        "code": "invalid_password_reset_token",
         "detail": "Invalid or expired password reset token",
     }
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import logging
 from uuid import UUID, uuid4
 
-from app.application.storage.ports import StorageGateway, UploadedFile
+from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
 from app.application.users.ports import UserRepository
 from app.domain.common.exceptions import BadRequestError, NotFoundError
 from app.domain.users.entities import Candidate
@@ -64,6 +64,28 @@ class UploadAvatarUseCase:
 
         logger.info("UploadAvatar: user_id=%s key=%s size=%d", user.id, key, uploaded.size)
         return uploaded
+
+
+class DownloadAvatarUseCase:
+    def __init__(
+        self,
+        user_repository: UserRepository,
+        storage: StorageGateway,
+        bucket: str = AVATAR_BUCKET,
+    ) -> None:
+        self._user_repository = user_repository
+        self._storage = storage
+        self._bucket = bucket
+
+    async def execute(self, user_id: UUID) -> DownloadedFile:
+        user = await self._user_repository.get_by_id(user_id)
+        if user is None or not user.avatar_url:
+            raise NotFoundError(code="avatar_not_found", details="Avatar not found")
+
+        key = _extract_storage_key(user.avatar_url, self._bucket)
+        if key is None:
+            raise NotFoundError(code="avatar_not_found", details="Avatar not found")
+        return await self._storage.download(bucket=self._bucket, key=key)
 
 
 def _validate_avatar(content_type: str, data: bytes) -> None:

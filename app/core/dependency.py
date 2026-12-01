@@ -67,7 +67,7 @@ from app.application.users.candidate_profile_use_cases import (
     GetCandidateProfileUseCase,
     UpsertCandidateProfileUseCase,
 )
-from app.application.users.cv_use_cases import DeleteCVUseCase, UploadCVUseCase
+from app.application.users.cv_use_cases import DeleteCVUseCase, DownloadCVUseCase, UploadCVUseCase
 from app.application.users.ports import UserRepository
 from app.application.users.use_cases import CreateCandidateWithFreemiumUseCase, UserService
 from app.core.config import settings
@@ -234,6 +234,7 @@ def get_user_service(
         pwd_hasher=PasswordServiceAdapter(),
         profile_repo=profile_repo,
         storage=storage,
+        avatar_bucket=settings.S3_BUCKET_AVATARS,
     )
 
 
@@ -447,6 +448,13 @@ def get_delete_cv_use_case(
     storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> DeleteCVUseCase:
     return DeleteCVUseCase(profile_repo=profile_repo, storage=storage)
+
+
+def get_download_cv_use_case(
+    profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
+    storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
+) -> DownloadCVUseCase:
+    return DownloadCVUseCase(profile_repo=profile_repo, storage=storage)
 
 
 # ---------------------------------------------------------------------------
@@ -675,6 +683,7 @@ UpsertCandidateProfileDep = Annotated[
 ]
 UploadCVDep = Annotated[UploadCVUseCase, Depends(get_upload_cv_use_case)]
 DeleteCVDep = Annotated[DeleteCVUseCase, Depends(get_delete_cv_use_case)]
+DownloadCVDep = Annotated[DownloadCVUseCase, Depends(get_download_cv_use_case)]
 ModelRouterDep = Annotated[ModelRouter, Depends(get_model_router)]
 GenerateEmbeddingsDep = Annotated[
     GenerateEmbeddingsUseCase,

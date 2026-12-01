@@ -87,16 +87,15 @@ mc alias set prod http://<host>:9000 <access_key> <secret_key>
 mc mb prod/jobai-cvs
 ```
 
-### 2.3 Ollama (LLM local) — optionnel
+### 2.3 Ollama (LLM local) — obligatoire
 
-Ollama tourne en container Docker sur le serveur. Si le serveur n'a pas de GPU, envisager de passer sur OpenAI (`LLM_PROVIDER=openai`).
+Ollama tourne en container Docker sur le serveur. Aucun fournisseur LLM cloud n'est autorisé en production.
 
 **Ressources minimales recommandées avec Ollama :**
 - CPU : 8 cores
 - RAM : 16 GB (mistral:7b tient en RAM)
 - Disque : 20 GB libres pour les modèles
 
-**Alternative cloud :** Passer `EMBEDDING_PROVIDER=openai` et `LLM_PROVIDER=openai` avec `OPENAI_API_KEY`.
 
 ---
 
@@ -107,7 +106,7 @@ Ollama tourne en container Docker sur le serveur. Si le serveur n'a pas de GPU, 
 | Variable | Comment l'obtenir | Exemple de valeur |
 |---|---|---|
 | `SECRET_KEY` | `python -c "import secrets; print(secrets.token_hex(32))"` | `a3f8c2d1...` |
-| `JWT_SECRET_KEY` | Même commande | `b9e1f4a7...` |
+| `PASSWORD_RESET_SIGNING_KEY` | Même commande, distincte de `SECRET_KEY` | `b9e1f4a7...` |
 | `STRIPE_SECRET_KEY` | Dashboard Stripe → Developers → API keys → Live secret key | `sk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | Dashboard Stripe → Webhooks → Endpoint → Signing secret | `whsec_...` |
 | `LINKEDIN_CLIENT_ID` | LinkedIn Developer Portal → App credentials | `77q4d...` |
@@ -131,7 +130,7 @@ FRONTEND_ORIGIN=https://app.jobai.io   # ← adapter au vrai domaine
 # AUTH
 # =============================================
 SECRET_KEY=<générer>
-JWT_SECRET_KEY=<générer>
+PASSWORD_RESET_SIGNING_KEY=<générer une seconde clé>
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=60
 REFRESH_TOKEN_EXPIRE_DAYS=7
@@ -177,12 +176,7 @@ OLLAMA_TIMEOUT=120.0
 EMBEDDING_PROVIDER=ollama
 LLM_PROVIDER=ollama
 
-# Si OpenAI à la place :
-# EMBEDDING_PROVIDER=openai
-# LLM_PROVIDER=openai
-# OPENAI_API_KEY=sk-...
-# OPENAI_EMBEDDING_MODEL=text-embedding-3-small
-# OPENAI_LLM_MODEL=gpt-4o-mini
+# OpenAI n'est pas supporté en production : l'architecture Sovrum impose Ollama.
 
 # =============================================
 # DOCKER INTERNAL
@@ -414,7 +408,7 @@ docker compose -f docker-compose.prod.yml up -d --no-deps app
 
 ## 7. Migrations de base de données
 
-### Migrations actuelles (12 au total)
+### Migrations actuelles
 
 | # | Revision | Description |
 |---|---|---|
@@ -629,44 +623,9 @@ docker compose -f docker-compose.prod.yml run --rm app \
 
 ---
 
-## 12. Bugs connus à corriger avant la prod
+## 12. Blockers de mise en production
 
-Ces problèmes existent dans le code actuel et doivent être résolus avant une MEP en production.
-
-| # | Fichier | Bug | Impact | Fix |
-|---|---|---|---|---|
-| 1 | `.github/workflows/backend-ci.yml` | `refs/haeads/main` → typo | L'image Docker n'est jamais pushée sur `main` | Corriger en `refs/heads/main` |
-| 2 | `.github/workflows/deploy.yml` | Pas de step `alembic upgrade head` | Les migrations ne sont pas appliquées automatiquement | Ajouter le step avant `docker compose up` |
-| 3 | `app/main.py` | `allow_origins=["*"]` | CORS trop permissif | Remplacer par `[settings.FRONTEND_ORIGIN]` |
-| 4 | `docker-compose.dev.yml` | `RUN_INTEGRATION_TESTS=1 pytest -q` | Valeur de variable malformée (contient des espaces) | Corriger en `RUN_INTEGRATION_TESTS=1` |
-| 5 | `scripts/smoke.sh` | Fichier inexistant | Le step smoke test du deploy.yml échoue silencieusement | Créer le script |
-
-### Fix rapide #1 — Typo CI
-
-```bash
-# Dans .github/workflows/backend-ci.yml
-# Remplacer :
-if: github.ref == 'refs/haeads/main'
-# Par :
-if: github.ref == 'refs/heads/main'
-```
-
-### Fix rapide #3 — CORS
-
-```python
-# Dans app/main.py, remplacer :
-app.add_middleware(CORSMiddleware, allow_origins=["*"], ...)
-# Par :
-app.add_middleware(CORSMiddleware, allow_origins=[settings.FRONTEND_ORIGIN], ...)
-```
-
-### Fix rapide #5 — Script smoke.sh minimal
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-BASE_URL="${API_BASE_URL:-http://localhost:5001}"
-response=$(curl -sf "${BASE_URL}/health")
-echo "${response}" | grep -q '"ok"' || { echo "Health check failed: ${response}" >&2; exit 1; }
-echo "✓ Health check passed."
-```
+Avant la MEP, la PR billing doit être mergée, les tests backend et frontend doivent être verts,
+et les vérifications externes suivantes doivent être exécutées : Stripe live + webhook signé,
+OAuth LinkedIn sur le domaine final, stockage S3 privé, modèles Ollama présents, sauvegarde/restauration
+de la base et smoke test complet d'un Candidate.

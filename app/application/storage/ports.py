@@ -12,6 +12,12 @@ class UploadedFile:
     content_type: str
 
 
+@dataclass(frozen=True, slots=True)
+class DownloadedFile:
+    data: bytes
+    content_type: str
+
+
 class StorageGateway(ABC):
 
     @abstractmethod
@@ -26,3 +32,6 @@ class StorageGateway(ABC):
 
     @abstractmethod
     async def delete(self, *, bucket: str, key: str) -> None: ...
+
+    @abstractmethod
+    async def download(self, *, bucket: str, key: str) -> DownloadedFile: ...

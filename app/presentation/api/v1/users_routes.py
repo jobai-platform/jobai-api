@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from app.application.users.avatar_use_cases import UploadAvatarCommand
 from app.core.dependency import (
@@ -130,10 +131,28 @@ async def upload_my_avatar(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
     return AvatarUploadResponse(
         key=result.key,
-        url=result.url,
+        url=f"/api/v1/users/{current_user_id}/avatar",
         size=result.size,
         content_type=result.content_type,
     )
+
+
+@router.get("/{user_id}/avatar", summary="Download a user avatar")
+async def download_avatar(
+    user_id: UUID,
+    current_user_id: Annotated[UUID, Depends(get_current_user_id)],
+    service: UserServiceDep,
+):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions",
+        )
+    try:
+        result = await service.download_avatar(user_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
+    return StreamingResponse(iter([result.data]), media_type=result.content_type)
 
 
 @router.get(

@@ -3,12 +3,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 
 from app.application.users.candidate_profile_use_cases import UpsertProfileCommand
 from app.application.users.cv_use_cases import UploadCVCommand
 from app.core.dependency import (
     DeleteCVDep,
+    DownloadCVDep,
     GetCandidateProfileDep,
     UploadCVDep,
     UpsertCandidateProfileDep,
@@ -40,7 +41,7 @@ def _to_response(profile: CandidateProfile) -> CandidateProfileResponse:
         preferred_locations=profile.preferred_locations,
         remote_preference=profile.remote_preference,
         bio=profile.bio,
-        cv_url=profile.cv_url,
+        cv_url="/api/v1/candidates/me/cv" if profile.cv_url else None,
         is_complete=profile.is_complete,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -117,7 +118,24 @@ async def upload_cv(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.code) from None
     except NotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
-    return CVUploadResponse(key=result.key, url=result.url, size=result.size, content_type=result.content_type)
+    return CVUploadResponse(
+        key=result.key,
+        url="/api/v1/candidates/me/cv",
+        size=result.size,
+        content_type=result.content_type,
+    )
+
+
+@router.get("/me/cv", summary="Download my CV")
+async def download_cv(
+    current_user_id: CurrentUserIdDep,
+    use_case: DownloadCVDep,
+) -> StreamingResponse:
+    try:
+        result = await use_case.execute(current_user_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
+    return StreamingResponse(iter([result.data]), media_type=result.content_type)
 
 
 @router.delete(

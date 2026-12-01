@@ -1,21 +1,25 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, status, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
-from app.application.billing.use_cases import AssignFreemiumOnSignupUseCase
-from app.application.users.use_cases import UserService
+from app.application.users.avatar_use_cases import UploadAvatarCommand
 from app.core.dependency import (
+    CreateCandidateWithFreemiumDep,
     UserServiceDep,
-    AssignFreemiumDep
 )
-from app.domain.common.exceptions import NotFoundError
-from app.presentation.api.mappers.users_mapper import to_candidate_read as to_user_read, to_domain_candidate as to_domain_user
+from app.domain.common.exceptions import BadRequestError, NotFoundError
+from app.presentation.api.mappers.users_mapper import (
+    to_candidate_read as to_user_read,
+    to_domain_candidate as to_domain_user,
+)
 from app.presentation.api.v1.schemas.users import (
-    UserRead,
-    UsersCountResponse,
+    AvatarUploadResponse,
     UserCreate,
-    UserUpdate
+    UserRead,
+    UserUpdate,
+    UsersCountResponse,
 )
 from app.presentation.security.deps import get_current_user_id, require_admin_role
 
@@ -69,6 +73,7 @@ async def get_user_count(
     total = await service.count_users()
     return UsersCountResponse(total=total)
 
+
 @router.get(
     "/me",
     status_code=status.HTTP_200_OK,
@@ -78,7 +83,7 @@ async def get_user_count(
     responses={
         200: {"model": UserRead, "description": "Current user information"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def get_me(
     current_user_id: CurrentUserIdDep,
@@ -99,6 +104,57 @@ async def get_me(
     return to_user_read(user)
 
 
+@router.post(
+    "/me/avatar",
+    response_model=AvatarUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload my avatar",
+    description="Upload a JPEG, PNG, or WebP avatar (max 5 MB). Replaces the existing avatar.",
+)
+async def upload_my_avatar(
+    file: UploadFile,
+    current_user_id: Annotated[UUID, Depends(get_current_user_id)],
+    service: UserServiceDep,
+) -> AvatarUploadResponse:
+    data = await file.read()
+    try:
+        result = await service.upload_avatar(
+            UploadAvatarCommand(
+                user_id=current_user_id,
+                content_type=file.content_type or "application/octet-stream",
+                data=data,
+            )
+        )
+    except BadRequestError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.code) from None
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
+    return AvatarUploadResponse(
+        key=result.key,
+        url=f"/api/v1/users/{current_user_id}/avatar",
+        size=result.size,
+        content_type=result.content_type,
+    )
+
+
+@router.get("/{user_id}/avatar", summary="Download a user avatar")
+async def download_avatar(
+    user_id: UUID,
+    current_user_id: Annotated[UUID, Depends(get_current_user_id)],
+    service: UserServiceDep,
+):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions",
+        )
+    try:
+        result = await service.download_avatar(user_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.code) from None
+    return StreamingResponse(iter([result.data]), media_type=result.content_type)
+
+
 @router.get(
     "/{user_id}",
     status_code=status.HTTP_200_OK,
@@ -110,7 +166,7 @@ async def get_me(
         200: {"model": UserRead, "description": "The requested user"},
         400: {"description": "Invalid user ID"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def get_user_by_id(
     user_id: UUID,
@@ -132,22 +188,22 @@ async def get_user_by_id(
     responses={
         201: {"model": UserRead, "description": "The created user"},
         400: {"description": "Invalid input data"},
-    }
+    },
 )
 async def create_user(
     payload: UserCreate,
-    service: UserServiceDep,
-    assign_freemium: AssignFreemiumDep,
+    provision_candidate: CreateCandidateWithFreemiumDep,
 ) -> UserRead:
     # Convert string role to CandidateRole enum
     from app.domain.users.entities import CandidateRole
+
     try:
         role_enum = CandidateRole(payload.role)
     except ValueError:
         # Default to USER role if invalid role provided
         role_enum = CandidateRole.USER
 
-    user = await service.register(
+    user = await provision_candidate.execute(
         email=str(payload.email),
         username=payload.username,
         first_name=payload.first_name,
@@ -156,7 +212,6 @@ async def create_user(
         role=role_enum,
         is_active=payload.is_active,
     )
-    await assign_freemium.execute(user.id)
     return to_user_read(user)
 
 
@@ -171,7 +226,7 @@ async def create_user(
         200: {"model": UserRead, "description": "The updated user"},
         400: {"description": "Invalid input data"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def update_user(
     user_id: UUID,
@@ -179,8 +234,7 @@ async def update_user(
     service: UserServiceDep,
 ) -> UserRead:
     updated_user = await service.update_user(
-        user_id=user_id,
-        partial_candidate=to_domain_user(payload, user_id=user_id)
+        user_id=user_id, partial_candidate=to_domain_user(payload, user_id=user_id)
     )
     return to_user_read(updated_user)
 
@@ -194,7 +248,7 @@ async def update_user(
     responses={
         204: {"description": "User deleted successfully"},
         404: {"description": "User not found"},
-    }
+    },
 )
 async def delete_user(
     user_id: UUID,

@@ -5,7 +5,7 @@ import logging
 import aioboto3
 from botocore.exceptions import ClientError
 
-from app.application.storage.ports import StorageGateway, UploadedFile
+from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,15 @@ class S3StorageGateway(StorageGateway):
             await client.create_bucket(Bucket=bucket)
             logger.info("S3StorageGateway: created bucket %s", bucket)
 
-    async def upload(self, *, bucket: str, key: str, data: bytes, content_type: str) -> UploadedFile:
+
+    async def upload(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        data: bytes,
+        content_type: str,
+    ) -> UploadedFile:
         async with self._client() as client:
             await self._ensure_bucket(client, bucket)
             await client.put_object(
@@ -48,3 +56,10 @@ class S3StorageGateway(StorageGateway):
         async with self._client() as client:
             await client.delete_object(Bucket=bucket, Key=key)
         logger.info("S3StorageGateway: deleted key=%s from bucket=%s", key, bucket)
+
+    async def download(self, *, bucket: str, key: str) -> DownloadedFile:
+        async with self._client() as client:
+            response = await client.get_object(Bucket=bucket, Key=key)
+            data = await response["Body"].read()
+            content_type = response.get("ContentType", "application/octet-stream")
+        return DownloadedFile(data=data, content_type=content_type)

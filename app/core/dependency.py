@@ -36,6 +36,7 @@ from app.application.auth.use_cases import (
 from app.application.billing.ports import (
     BillingGateway,
     BillingPriceRepository,
+    BillingProfileRepository,
     InvoiceRepository,
     SubscriptionRepository,
 )
@@ -43,6 +44,7 @@ from app.application.billing.use_cases import (
     AssignFreemiumOnSignupUseCase,
     CreateCheckoutSessionUseCase,
     GetBillingHistoryUseCase,
+    GetBillingProfileUseCase,
     HandleStripeWebhookUseCase,
     SyncStripePricesUseCase,
 )
@@ -65,7 +67,7 @@ from app.application.users.candidate_profile_use_cases import (
     GetCandidateProfileUseCase,
     UpsertCandidateProfileUseCase,
 )
-from app.application.users.cv_use_cases import DeleteCVUseCase, UploadCVUseCase
+from app.application.users.cv_use_cases import DeleteCVUseCase, DownloadCVUseCase, UploadCVUseCase
 from app.application.users.ports import UserRepository
 from app.application.users.use_cases import CreateCandidateWithFreemiumUseCase, UserService
 from app.core.config import settings
@@ -80,6 +82,9 @@ from app.infrastructure.persistence.repositories.ai_analysis_sqlalchemy import (
 )
 from app.infrastructure.persistence.repositories.billing_price_sqlalchemy import (
     BillingPriceSQLAlchemyRepository,
+)
+from app.infrastructure.persistence.repositories.billing_profile_sqlalchemy import (
+    BillingProfileSQLAlchemyRepository,
 )
 from app.infrastructure.persistence.repositories.candidate_profile_sqlalchemy import (
     SQLAlchemyCandidateProfileRepository,
@@ -193,30 +198,43 @@ def get_logout_use_case(
         refresh_token_repo=refresh_token_repo,
     )
 
+
 # ---------------------------------------------------------------------------
 # Candidate Profile - factories
 # ---------------------------------------------------------------------------
 def get_candidate_profile_repository(session: DbSession) -> CandidateProfileRepository:
     return SQLAlchemyCandidateProfileRepository(session=session)
 
+
 def get_candidate_profile_use_case(
     repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
 ) -> GetCandidateProfileUseCase:
     return GetCandidateProfileUseCase(repo=repo)
+
 
 def get_upsert_candidate_profile_use_case(
     repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
 ) -> UpsertCandidateProfileUseCase:
     return UpsertCandidateProfileUseCase(repo=repo)
 
+
+def get_storage_gateway() -> StorageGateway:
+    from app.infrastructure.storage.s3_gateway import S3StorageGateway
+
+    return S3StorageGateway()
+
+
 def get_user_service(
     repo: Annotated[UserRepository, Depends(get_user_repository)],
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
+    storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> UserService:
     return UserService(
         user_repo=repo,
         pwd_hasher=PasswordServiceAdapter(),
         profile_repo=profile_repo,
+        storage=storage,
+        avatar_bucket=settings.S3_BUCKET_AVATARS,
     )
 
 
@@ -235,6 +253,12 @@ def get_billing_price_repository(
     return BillingPriceSQLAlchemyRepository(session=session)
 
 
+def get_billing_profile_repository(
+    session: DbSession,
+) -> BillingProfileRepository:
+    return BillingProfileSQLAlchemyRepository(session=session)
+
+
 def get_invoice_repository(session: DbSession) -> InvoiceRepository:
     return InvoiceSQLAlchemyRepository(session=session)
 
@@ -242,8 +266,10 @@ def get_invoice_repository(session: DbSession) -> InvoiceRepository:
 def get_billing_gateway() -> BillingGateway:
     return StripeGateway()
 
+
 def get_transaction_manager(session: DbSession) -> SQLAlchemyTransactionManager:
     return SQLAlchemyTransactionManager(session=session)
+
 
 def get_assign_freemium_on_signup_use_case(
     subscription_repository: Annotated[
@@ -297,6 +323,7 @@ def get_register_use_case(
         candidate_provisioner=candidate_provisioner,
     )
 
+
 def get_create_checkout_session_use_case(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
     billing_gateway: Annotated[BillingGateway, Depends(get_billing_gateway)],
@@ -317,6 +344,15 @@ def get_billing_history_use_case(
     )
 
 
+def get_billing_profile_use_case(
+    billing_profile_repository: Annotated[
+        BillingProfileRepository,
+        Depends(get_billing_profile_repository),
+    ],
+) -> GetBillingProfileUseCase:
+    return GetBillingProfileUseCase(billing_profile_repository=billing_profile_repository)
+
+
 def get_handle_stripe_webhook_use_case(
     subscription_repository: Annotated[
         SubscriptionRepository,
@@ -324,6 +360,7 @@ def get_handle_stripe_webhook_use_case(
     ],
 ) -> HandleStripeWebhookUseCase:
     return HandleStripeWebhookUseCase(subscription_repository=subscription_repository)
+
 
 def get_sync_stripe_prices_use_case(
     billing_gateway: Annotated[BillingGateway, Depends(get_billing_gateway)],
@@ -337,6 +374,7 @@ def get_sync_stripe_prices_use_case(
         billing_price_repository=billing_price_repository,
     )
 
+
 # ---------------------------------------------------------------------------
 # Job Search - factories
 # ---------------------------------------------------------------------------
@@ -345,8 +383,10 @@ def get_job_scraper_gateway() -> JobScraperGateway:
 
     return LinkedInJobsScraperAdapter()
 
+
 def get_job_posting_repository(session: DbSession) -> JobPostingRepository:
     return JobPostingSQLAlchemyRepository(session=session)
+
 
 def get_search_jobs_use_case(
     scraper: Annotated[JobScraperGateway, Depends(get_job_scraper_gateway)],
@@ -357,28 +397,34 @@ def get_search_jobs_use_case(
         job_posting_repo=job_posting_repository,
     )
 
+
 def get_search_agent_repository(session: DbSession) -> SearchAgentRepository:
     return SQLAlchemySearchAgentRepository(session=session)
+
 
 def get_create_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> CreateSearchAgentUseCase:
     return CreateSearchAgentUseCase(repo=repo)
 
+
 def get_get_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> GetSearchAgentUseCase:
     return GetSearchAgentUseCase(repo=repo)
+
 
 def get_update_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> UpdateSearchAgentUseCase:
     return UpdateSearchAgentUseCase(repo=repo)
 
+
 def get_delete_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
 ) -> DeleteSearchAgentUseCase:
     return DeleteSearchAgentUseCase(repo=repo)
+
 
 def get_run_search_agent_use_case(
     repo: Annotated[SearchAgentRepository, Depends(get_search_agent_repository)],
@@ -386,25 +432,30 @@ def get_run_search_agent_use_case(
 ) -> RunSearchAgentUseCase:
     return RunSearchAgentUseCase(agent_repo=repo, search_jobs_use_case=search_uc)
 
+
 # ---------------------------------------------------------------------------
 # Storage — factories
 # ---------------------------------------------------------------------------
-def get_storage_gateway() -> StorageGateway:
-    from app.infrastructure.storage.s3_gateway import S3StorageGateway
-
-    return S3StorageGateway()
-
 def get_upload_cv_use_case(
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
     storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> UploadCVUseCase:
     return UploadCVUseCase(profile_repo=profile_repo, storage=storage)
 
+
 def get_delete_cv_use_case(
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
     storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
 ) -> DeleteCVUseCase:
     return DeleteCVUseCase(profile_repo=profile_repo, storage=storage)
+
+
+def get_download_cv_use_case(
+    profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
+    storage: Annotated[StorageGateway, Depends(get_storage_gateway)],
+) -> DownloadCVUseCase:
+    return DownloadCVUseCase(profile_repo=profile_repo, storage=storage)
+
 
 # ---------------------------------------------------------------------------
 # LinkedIn OAuth — factories
@@ -414,6 +465,7 @@ def get_linkedin_oauth_adapter() -> LinkedInOAuthAdapter:
         client_id=settings.LINKEDIN_CLIENT_ID,
         client_secret=settings.LINKEDIN_CLIENT_SECRET,
     )
+
 
 def get_linkedin_oauth_use_case(
     user_repo: Annotated[UserRepository, Depends(get_user_repository)],
@@ -439,6 +491,8 @@ def get_linkedin_callback_use_case(
         freemium_use_case=freemium,
         profile_repo=profile_repo,
     )
+
+
 # ---------------------------------------------------------------------------
 # AI Analysis — composition root
 # ---------------------------------------------------------------------------
@@ -585,6 +639,10 @@ GetBillingHistoryDep = Annotated[
     GetBillingHistoryUseCase,
     Depends(get_billing_history_use_case),
 ]
+GetBillingProfileDep = Annotated[
+    GetBillingProfileUseCase,
+    Depends(get_billing_profile_use_case),
+]
 HandleWebhookDep = Annotated[
     HandleStripeWebhookUseCase,
     Depends(get_handle_stripe_webhook_use_case),
@@ -625,6 +683,7 @@ UpsertCandidateProfileDep = Annotated[
 ]
 UploadCVDep = Annotated[UploadCVUseCase, Depends(get_upload_cv_use_case)]
 DeleteCVDep = Annotated[DeleteCVUseCase, Depends(get_delete_cv_use_case)]
+DownloadCVDep = Annotated[DownloadCVUseCase, Depends(get_download_cv_use_case)]
 ModelRouterDep = Annotated[ModelRouter, Depends(get_model_router)]
 GenerateEmbeddingsDep = Annotated[
     GenerateEmbeddingsUseCase,

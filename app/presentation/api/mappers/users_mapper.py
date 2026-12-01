@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from app.core.config import settings
 from app.domain.users.entities import Candidate, CandidateRole
 from app.domain.users.value_objects import Email
 from app.presentation.api.v1.schemas.users import UserRead, UserUpdate
@@ -13,12 +14,20 @@ def to_candidate_read(candidate: Candidate) -> UserRead:
         first_name=candidate.first_name,
         last_name=candidate.last_name,
         linkedin_id=candidate.linkedin_id,
-        avatar_url=candidate.avatar_url,
+        avatar_url=_to_avatar_read_url(candidate),
         role=candidate.role,
         is_active=candidate.is_active,
         created_at=candidate.created_at,
         updated_at=candidate.updated_at,
     )
+
+
+def _to_avatar_read_url(candidate: Candidate) -> str | None:
+    if not candidate.avatar_url:
+        return None
+    if f"/{settings.S3_BUCKET_AVATARS}/" in candidate.avatar_url:
+        return f"/api/v1/users/{candidate.id}/avatar"
+    return candidate.avatar_url
 
 
 def to_domain_candidate(payload: UserUpdate, user_id: UUID) -> Candidate:

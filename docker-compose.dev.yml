@@ -38,6 +38,44 @@ services:
       - backend
       - postgres
 
+  db:
+    image: timescale/timescaledb-ha:pg16
+    restart: unless-stopped
+    container_name: timescaledb-container-dev
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: jobai_db
+      TIMESCALEDB_TELEMETRY: "off"
+    ports:
+      - ${POSTGRES_PORT:-5433}:5432
+    networks:
+      - postgres
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+      - ./scripts/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d jobai_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-admin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin-container-dev
+    environment:
+      PGADMIN_DEFAULT_EMAIL: test@gmail.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - ${PGADMIN_PORT:-8080}:80
+      - ${PGADMIN_PORT_SSL:-8443}:443
+      - ${PGADMIN_PORT_SSH:-2222}:22
+    depends_on:
+      - db
+      - app
+    networks:
+      - postgres
+
   mcp-profile:
     build:
       context: .
@@ -136,28 +174,6 @@ services:
       - backend
       - postgres
 
-  db:
-    image: timescale/timescaledb-ha:pg16
-    restart: unless-stopped
-    container_name: timescaledb-container-dev
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: jobai_db
-      TIMESCALEDB_TELEMETRY: "off"
-    ports:
-      - ${POSTGRES_PORT:-5432}:5432
-    networks:
-      - postgres
-    volumes:
-      - timescale-data:/var/lib/postgresql/data
-      - ./scripts/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d jobai_db"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   minio:
     image: minio/minio:latest
     container_name: minio-container-dev
@@ -209,20 +225,6 @@ services:
       - backend
       - postgres
     restart: unless-stopped
-
-  postgres-admin:
-    image: dpage/pgadmin4:latest
-    container_name: pgadmin-container-dev
-    environment:
-      PGADMIN_DEFAULT_EMAIL: test@gmail.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    ports:
-      - ${PGADMIN_PORT:-8080}:80
-      - ${PGADMIN_PORT_SSL:-8443}:443
-      - ${PGADMIN_PORT_SSH:-2222}:22
-    depends_on:
-      - db
-      - app
 
 networks:
   backend:

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
+import logging
 from uuid import UUID
 
-from app.application.storage.ports import StorageGateway, UploadedFile
+from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
 from app.domain.common.exceptions import BadRequestError, NotFoundError
 
@@ -42,7 +42,10 @@ class UploadCVUseCase:
         if len(cmd.data) > _MAX_SIZE_BYTES:
             raise BadRequestError(code="file_too_large", details="File exceeds 5 MB limit")
         if cmd.content_type not in _ALLOWED_MIME_TYPES:
-            raise BadRequestError(code="invalid_file_type", details="Only PDF and Word documents are accepted")
+            raise BadRequestError(
+                code="invalid_file_type",
+                details="Only PDF and Word documents are accepted",
+            )
 
         key = f"cvs/{cmd.user_id}/{cmd.filename}"
         uploaded = await self._storage.upload(
@@ -78,6 +81,18 @@ class DeleteCVUseCase:
         await self._profile_repo.save(profile)
 
         logger.info("DeleteCV: user_id=%s key=%s", user_id, key)
+
+
+class DownloadCVUseCase:
+    def __init__(self, profile_repo: CandidateProfileRepository, storage: StorageGateway) -> None:
+        self._profile_repo = profile_repo
+        self._storage = storage
+
+    async def execute(self, user_id: UUID) -> DownloadedFile:
+        profile = await self._profile_repo.get_by_user_id(user_id)
+        if profile is None or not profile.cv_url:
+            raise NotFoundError(code="cv_not_found", details="CV not found")
+        return await self._storage.download(bucket="jobai-cvs", key=_extract_key(profile.cv_url))
 
 
 def _extract_key(url: str) -> str:

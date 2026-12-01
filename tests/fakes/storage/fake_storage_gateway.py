@@ -1,4 +1,4 @@
-from app.application.storage.ports import StorageGateway, UploadedFile
+from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
 
 
 class FakeStorageGateway(StorageGateway):
@@ -17,3 +17,6 @@ class FakeStorageGateway(StorageGateway):
 
     async def delete(self, *, bucket: str, key: str) -> None:
         self.deletes.append({"bucket": bucket, "key": key})
+
+    async def download(self, *, bucket: str, key: str) -> DownloadedFile:
+        return DownloadedFile(data=b"fake-file", content_type="application/octet-stream")

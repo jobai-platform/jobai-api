@@ -6,6 +6,41 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+_MIN_PRODUCTION_SECRET_LENGTH = 32
+_MIN_PRODUCTION_SECRET_UNIQUE_CHARACTERS = 8
+
+
+def _is_local_url(value: str) -> bool:
+  try:
+    hostname = (urlsplit(value).hostname or "").lower()
+  except ValueError:
+    return False
+  return hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _is_strong_production_secret(value: str) -> bool:
+  return (
+      len(value) >= _MIN_PRODUCTION_SECRET_LENGTH
+      and len(set(value)) >= _MIN_PRODUCTION_SECRET_UNIQUE_CHARACTERS
+  )
+
+
+def _with_localhost_alias(origin: str) -> str | None:
+  parsed = urlsplit(origin)
+  if parsed.hostname not in {"localhost", "127.0.0.1"}:
+    return None
+
+  alias_host = "127.0.0.1" if parsed.hostname == "localhost" else "localhost"
+  netloc = alias_host
+  if parsed.port:
+    netloc = f"{netloc}:{parsed.port}"
+  if parsed.username or parsed.password:
+    auth = parsed.username or ""
+    if parsed.password:
+      auth = f"{auth}:{parsed.password}"
+    netloc = f"{auth}@{netloc}"
+  return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
+
 
 def _parse_cors_allow_origins(raw_value: str | None, fallback_origin: str) -> list[str]:
   origins = [
@@ -15,6 +50,12 @@ def _parse_cors_allow_origins(raw_value: str | None, fallback_origin: str) -> li
   ]
   if "*" in origins:
     raise ValueError("CORS_ALLOW_ORIGINS cannot contain '*' when credentials are enabled")
+
+  if raw_value is None:
+    localhost_alias = _with_localhost_alias(fallback_origin)
+    if localhost_alias and localhost_alias not in origins:
+      origins.append(localhost_alias)
+
   return origins
 
 
@@ -31,6 +72,8 @@ def _parse_cors_allow_origin_regex(raw_value: str | None) -> str | None:
 
 def _parse_app_env(raw_value: str | None) -> str:
   env = (raw_value or "dev").strip().lower()
+  if env == "development":
+    env = "dev"
   allowed_envs = {"dev", "preview", "develop", "production"}
   if env not in allowed_envs:
     raise ValueError(f"APP_ENV must be one of {sorted(allowed_envs)}")
@@ -59,7 +102,7 @@ def _default_linkedin_redirect_uri() -> str:
 
 _FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3001")
 class Settings:
-  APP_ENV: str = _parse_app_env(os.getenv("APP_ENV"))
+  APP_ENV: str = _parse_app_env(os.getenv("APP_ENV", os.getenv("ENVIRONMENT")))
   SECRET_KEY = os.getenv("SECRET_KEY", "secret")
   ALGORITHM = "HS256"
   ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
@@ -76,7 +119,7 @@ class Settings:
   DATABASE_URL: str = _normalize_asyncpg_database_url(
       os.getenv("DATABASE_URL", "sqlite:///./test.db"),
   )
-  DATABASE_URL_SYNC: str = os.getenv("DATABASE_URL_SYNC", DATABASE_URL)
+  DATABASE_URL_SYNC: str = os.getenv("DATABASE_URL_SYNC") or DATABASE_URL
   DEBUG: bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "t")
 
   # Stripe API
@@ -122,6 +165,7 @@ class Settings:
   S3_ACCESS_KEY: str = os.getenv("S3_ACCESS_KEY", "minioadmin")
   S3_SECRET_KEY: str = os.getenv("S3_SECRET_KEY", "minioadmin")
   S3_BUCKET_CVS: str = os.getenv("S3_BUCKET_CVS", "jobai-cvs")
+  S3_BUCKET_AVATARS: str = os.getenv("S3_BUCKET_AVATARS", "jobai-avatars")
   S3_REGION: str = os.getenv("S3_REGION", "us-east-1")
   S3_PUBLIC_BASE_URL: str = os.getenv("S3_PUBLIC_BASE_URL", "http://localhost:9000")
 
@@ -166,3 +210,33 @@ def get_settings() -> Settings:
 # Module-level singleton kept for backward compatibility with existing imports:
 #   from app.core.config import settings
 settings = get_settings()
+
+
+def _validate_production_settings(current: Settings) -> None:
+    if current.APP_ENV != "production":
+        return
+
+    if not _is_strong_production_secret(current.SECRET_KEY):
+        raise ValueError("SECRET_KEY must be a strong production secret")
+    if not _is_strong_production_secret(current.PASSWORD_RESET_SIGNING_KEY):
+        raise ValueError("PASSWORD_RESET_SIGNING_KEY must be a strong production secret")
+    if current.PASSWORD_RESET_SIGNING_KEY == current.SECRET_KEY:
+        raise ValueError("PASSWORD_RESET_SIGNING_KEY must be distinct from SECRET_KEY")
+    if current.EMBEDDING_PROVIDER.lower() != "ollama" or current.LLM_PROVIDER.lower() != "ollama":
+        raise ValueError("Production AI providers must both be Ollama")
+    if _is_local_url(current.OLLAMA_BASE_URL):
+        raise ValueError("OLLAMA_BASE_URL must point to the production Ollama service")
+    if current.S3_ACCESS_KEY == "minioadmin" or current.S3_SECRET_KEY == "minioadmin":
+        raise ValueError("S3 credentials must not use MinIO development defaults in production")
+    if _is_local_url(current.S3_ENDPOINT_URL) or _is_local_url(current.S3_PUBLIC_BASE_URL):
+        raise ValueError("S3 endpoints must not point to localhost in production")
+    if any(
+        _is_local_url(origin)
+        for origin in current.CORS_ALLOW_ORIGINS
+    ):
+        raise ValueError("Production CORS origins must not point to localhost")
+    if current.CORS_ALLOW_ORIGIN_REGEX:
+        raise ValueError("CORS_ALLOW_ORIGIN_REGEX is not allowed in production")
+
+
+_validate_production_settings(settings)

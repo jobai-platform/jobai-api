@@ -41,7 +41,7 @@ async def test_create_candidate_with_freemium_creates_user_and_subscription() ->
 
     user = await use_case.execute(
         email="user@example.com",
-        password="securepassword",
+        password="Securepassword1!",
         username="testuser",
     )
 

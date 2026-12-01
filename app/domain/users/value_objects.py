@@ -5,6 +5,21 @@ from typing import Optional
 _EMAIL_REGEX = re.compile(
     r"(^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$)",
 )
+_PASSWORD_UPPER_REGEX = re.compile(r"[A-Z]")
+_PASSWORD_DIGIT_REGEX = re.compile(r"\d")
+_PASSWORD_SPECIAL_REGEX = re.compile(r"[^A-Za-z0-9]")
+
+
+def validate_password_strength(password: str) -> None:
+    """Enforce the authentication password policy independently of HTTP DTOs."""
+    if len(password) < 12:
+        raise ValueError("Password must be at least 12 characters")
+    if not _PASSWORD_UPPER_REGEX.search(password):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not _PASSWORD_DIGIT_REGEX.search(password):
+        raise ValueError("Password must contain at least one digit")
+    if not _PASSWORD_SPECIAL_REGEX.search(password):
+        raise ValueError("Password must contain at least one special character")
 
 @dataclass(frozen=True)
 class Email:

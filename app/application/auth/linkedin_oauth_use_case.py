@@ -28,9 +28,7 @@ class LinkedInOAuthUseCase:
 
     def build_authorization_url(self, redirect_uri: str, state: str) -> str:
         logger.debug(
-            "LinkedInOAuth.build_authorization_url: redirect_uri=%r state=%r",
-            redirect_uri,
-            state,
+            "LinkedInOAuth.build_authorization_url: authorization URL requested",
         )
         return self._gateway.build_authorization_url(redirect_uri=redirect_uri, state=state)
 
@@ -46,10 +44,7 @@ class LinkedInOAuthUseCase:
           NotFoundError      — if current_user_id doesn't exist
           ConflictError      — if the linkedin_id is already attached to a different account
         """
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: user_id=%s starting code exchange",
-            current_user_id,
-        )
+        logger.info("LinkedInOAuth.link_to_existing_user: starting code exchange")
         try:
             profile: LinkedInProfile = await self._gateway.exchange_code(code, redirect_uri)
         except Exception as exc:
@@ -59,19 +54,11 @@ class LinkedInOAuthUseCase:
                 details="LinkedIn authentication failed. Please try again.",
             ) from exc
 
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: code exchanged linkedin_id=%r email=%r",
-            profile.linkedin_id,
-            profile.email,
-        )
+        logger.info("LinkedInOAuth.link_to_existing_user: code exchanged")
 
         taken = await self._user_repo.find_by_linkedin_id(profile.linkedin_id)
         if taken and taken.id != current_user_id:
-            logger.warning(
-                "LinkedInOAuth.link_to_existing_user: linkedin_id=%r already attached to user_id=%s",
-                profile.linkedin_id,
-                taken.id,
-            )
+            logger.warning("LinkedInOAuth.link_to_existing_user: identity already linked")
             raise ConflictError(
                 code="linkedin_already_linked",
                 details="This LinkedIn account is already linked to another user.",
@@ -83,8 +70,4 @@ class LinkedInOAuthUseCase:
 
         user.attach_linkedin(profile)
         await self._user_repo.update(user.id, user)
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: linkedin_id=%r linked to user_id=%s",
-            profile.linkedin_id,
-            user.id,
-        )
+        logger.info("LinkedInOAuth.link_to_existing_user: identity linked")

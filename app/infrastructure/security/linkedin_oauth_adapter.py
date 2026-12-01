@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlencode
 
 import httpx
 
@@ -34,28 +35,21 @@ class LinkedInOAuthAdapter(LinkedInOAuthGateway):
         Raises RuntimeError on any HTTP or parsing failure (caught + re-raised as
         UnauthorizedError by LinkedInOAuthUseCase).
         """
-        logger.info("LinkedInOAuthAdapter.exchange_code: starting token exchange redirect_uri=%r", redirect_uri)
+        logger.info("LinkedInOAuthAdapter.exchange_code: starting token exchange")
         access_token = await self._fetch_access_token(code, redirect_uri)
         profile = await self._fetch_user_profile(access_token)
-        logger.info(
-            "LinkedInOAuthAdapter.exchange_code: profile fetched linkedin_id=%r email=%r name=%r %r",
-            profile.linkedin_id,
-            profile.email,
-            profile.first_name,
-            profile.last_name,
-        )
+        logger.info("LinkedInOAuthAdapter.exchange_code: profile fetched")
         return profile
 
     def build_authorization_url(self, redirect_uri: str, state: str) -> str:
-        url = (
-            f"{_AUTH_BASE_URL}"
-            f"?response_type=code"
-            f"&client_id={self._client_id}"
-            f"&redirect_uri={redirect_uri}"
-            f"&state={state}"
-            f"&scope={_SCOPES.replace(' ', '%20')}"
-        )
-        logger.debug("LinkedInOAuthAdapter.build_authorization_url: url=%r", url)
+        url = f"{_AUTH_BASE_URL}?{urlencode({
+            'response_type': 'code',
+            'client_id': self._client_id,
+            'redirect_uri': redirect_uri,
+            'state': state,
+            'scope': _SCOPES,
+        })}"
+        logger.debug("LinkedInOAuthAdapter.build_authorization_url: authorization URL built")
         return url
 
     async def _fetch_access_token(self, code: str, redirect_uri: str) -> str:

@@ -261,6 +261,19 @@ async def test_register_raises_bad_request_on_short_password() -> None:
 
 
 @pytest.mark.asyncio
+async def test_register_rejects_password_without_required_complexity() -> None:
+    use_case, *_ = _make_use_case()
+
+    with pytest.raises(BadRequestError):
+        await use_case.execute(
+            email="weak@example.com",
+            password="alllowercasepassword",
+            first_name="Weak",
+            last_name="Password",
+        )
+
+
+@pytest.mark.asyncio
 async def test_register_does_not_persist_refresh_token_on_conflict() -> None:
     """Aucun refresh_token n'est persisté si la création du Candidate échoue."""
     use_case, _, _, refresh_repo, _ = _make_use_case()

@@ -3,6 +3,7 @@ import logging
 from uuid import uuid4
 
 from app.application.auth.ports import LinkedInOAuthGateway, RefreshTokenRepository, TokenService
+from app.application.auth.redirect_uri import validate_linkedin_redirect_uri
 from app.application.auth.use_cases import LinkedInAuthResult, TokenPair, _decode_refresh_token
 from app.application.billing.use_cases import AssignFreemiumOnSignupUseCase
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
@@ -34,6 +35,7 @@ class LinkedInCallbackUseCase:
         freemium_use_case: AssignFreemiumOnSignupUseCase,
         profile_repo: CandidateProfileRepository | None = None,
         refresh_token_repo: RefreshTokenRepository | None = None,
+        allowed_redirect_uris: tuple[str, ...] | None = None,
     ) -> None:
         self._gateway = oauth_gateway
         self._user_repo = user_repo
@@ -41,6 +43,7 @@ class LinkedInCallbackUseCase:
         self._freemium = freemium_use_case
         self._profile_repo = profile_repo
         self._refresh_token_repo = refresh_token_repo
+        self._allowed_redirect_uris = allowed_redirect_uris
 
     async def execute(self, *, code: str, redirect_uri: str) -> LinkedInAuthResult:
         """
@@ -49,6 +52,8 @@ class LinkedInCallbackUseCase:
         Raises UnauthorizedError on LinkedIn API failure.
         Raises ConflictError(code="email_already_used") when email is already registered.
         """
+        if self._allowed_redirect_uris is not None:
+            redirect_uri = validate_linkedin_redirect_uri(redirect_uri, self._allowed_redirect_uris)
         logger.info("LinkedInCallback.execute: starting code exchange")
         try:
             profile: LinkedInProfile = await self._gateway.exchange_code(code, redirect_uri)

@@ -2,6 +2,7 @@ import logging
 from uuid import UUID
 
 from app.application.auth.ports import LinkedInOAuthGateway
+from app.application.auth.redirect_uri import validate_linkedin_redirect_uri
 from app.application.users.ports import UserRepository
 from app.domain.common.exceptions import ConflictError, NotFoundError, UnauthorizedError
 from app.domain.users.value_objects import LinkedInProfile
@@ -22,11 +23,15 @@ class LinkedInOAuthUseCase:
         self,
         oauth_gateway: LinkedInOAuthGateway,
         user_repo: UserRepository,
+        allowed_redirect_uris: tuple[str, ...] | None = None,
     ) -> None:
         self._gateway = oauth_gateway
         self._user_repo = user_repo
+        self._allowed_redirect_uris = allowed_redirect_uris
 
     def build_authorization_url(self, redirect_uri: str, state: str) -> str:
+        if self._allowed_redirect_uris is not None:
+            redirect_uri = validate_linkedin_redirect_uri(redirect_uri, self._allowed_redirect_uris)
         logger.debug(
             "LinkedInOAuth.build_authorization_url: authorization URL requested",
         )

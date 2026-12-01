@@ -473,6 +473,7 @@ def get_linkedin_oauth_use_case(
     return LinkedInOAuthUseCase(
         oauth_gateway=get_linkedin_oauth_adapter(),
         user_repo=user_repo,
+        allowed_redirect_uris=settings.LINKEDIN_ALLOWED_REDIRECT_URIS,
     )
 
 
@@ -492,6 +493,7 @@ def get_linkedin_callback_use_case(
         freemium_use_case=freemium,
         profile_repo=profile_repo,
         refresh_token_repo=refresh_token_repo,
+        allowed_redirect_uris=settings.LINKEDIN_ALLOWED_REDIRECT_URIS,
     )
 
 

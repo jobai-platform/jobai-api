@@ -152,6 +152,11 @@ class Settings:
       "LINKEDIN_REDIRECT_URI",
       _default_linkedin_redirect_uri(),
   )
+  LINKEDIN_ALLOWED_REDIRECT_URIS: tuple[str, ...] = tuple(
+      uri.strip()
+      for uri in os.getenv("LINKEDIN_ALLOWED_REDIRECT_URIS", LINKEDIN_REDIRECT_URI).split(",")
+      if uri.strip()
+  )
 
   # LinkedIn scraper proxies — comma-separated list, e.g. "http://user:pass@host:port,http://..."
   # Leave empty in dev. Required in prod to avoid LinkedIn rate-limiting.

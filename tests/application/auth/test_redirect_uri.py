@@ -4,10 +4,22 @@ from app.application.auth.redirect_uri import validate_linkedin_redirect_uri
 from app.domain.common.exceptions import BadRequestError
 
 
-def test_validate_linkedin_redirect_uri_accepts_configured_uri() -> None:
-    uri = "https://api.preview.test/api/v1/auth/linkedin/callback"
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "http://localhost:5001/api/v1/auth/linkedin/callback",
+        "http://localhost:3000/auth/linkedin/callback",
+        "http://127.0.0.1:3000/auth/linkedin/callback",
+    ],
+)
+def test_validate_linkedin_redirect_uri_accepts_api_and_frontend_callbacks(uri: str) -> None:
+    allowed_uris = (
+        "http://localhost:5001/api/v1/auth/linkedin/callback",
+        "http://localhost:3000/auth/linkedin/callback",
+        "http://127.0.0.1:3000/auth/linkedin/callback",
+    )
 
-    assert validate_linkedin_redirect_uri(uri, (uri,)) == uri
+    assert validate_linkedin_redirect_uri(uri, allowed_uris) == uri
 
 
 def test_validate_linkedin_redirect_uri_rejects_malformed_uri() -> None:

@@ -3,7 +3,7 @@ from uuid import uuid4
 import pytest
 
 from app.application.ai_analysis.use_cases import IndexCandidateProfileUseCase
-from app.domain.common.exceptions import NotFoundError
+from app.domain.common.exceptions import ForbiddenError, NotFoundError
 from app.domain.users.candidate_profile import CandidateProfile
 from tests.fakes.ai_analysis.fake_embedding_port import FakeEmbeddingPort
 from tests.fakes.ai_analysis.fake_vector_store import FakeVectorStore
@@ -32,7 +32,7 @@ async def test_index_candidate_profile_upserts_embedding_to_vector_store():
         embedding=FakeEmbeddingPort(),
         vector_store=vector_store,
     )
-    await use_case.execute(user_id=user_id)
+    await use_case.execute(user_id=user_id, current_user_id=user_id)
 
     stored = await vector_store.get_candidate(user_id)
     assert stored is not None
@@ -49,8 +49,9 @@ async def test_index_candidate_profile_raises_not_found_when_no_profile():
         vector_store=FakeVectorStore(),
     )
 
+    user_id = uuid4()
     with pytest.raises(NotFoundError):
-        await use_case.execute(user_id=uuid4())
+        await use_case.execute(user_id=user_id, current_user_id=user_id)
 
 
 @pytest.mark.asyncio
@@ -66,9 +67,20 @@ async def test_index_candidate_profile_stores_metadata():
         embedding=FakeEmbeddingPort(),
         vector_store=vector_store,
     )
-    await use_case.execute(user_id=user_id)
+    await use_case.execute(user_id=user_id, current_user_id=user_id)
 
     stored = await vector_store.get_candidate(user_id)
     assert stored.metadata["skills"] == ["python", "fastapi", "postgresql"]
     assert stored.metadata["title"] == "Senior Python Developer"
     assert "years_of_experience" in stored.metadata
+
+
+@pytest.mark.asyncio
+async def test_index_candidate_profile_raises_forbidden_for_another_candidate():
+    user_id = uuid4()
+    with pytest.raises(ForbiddenError, match="candidate_access_forbidden"):
+        await IndexCandidateProfileUseCase(
+            profile_repo=InMemoryCandidateProfileRepository(),
+            embedding=FakeEmbeddingPort(),
+            vector_store=FakeVectorStore(),
+        ).execute(user_id=user_id, current_user_id=uuid4())

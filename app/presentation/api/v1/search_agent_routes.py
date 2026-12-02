@@ -65,15 +65,17 @@ async def create_search_agent(
     current_user_id: CurrentUserIdDep,
     use_case: CreateSearchAgentDep,
 ) -> SearchAgentResponse:
-    agent = await use_case.execute(CreateSearchAgentCommand(
-        candidate_id=current_user_id,
-        keywords=body.keywords,
-        location=body.location,
-        remote_only=body.remote_only,
-        date_posted_within_days=body.date_posted_within_days,
-        limit=body.limit,
-        easy_apply_only=body.easy_apply_only,
-    ))
+    agent = await use_case.execute(
+        CreateSearchAgentCommand(
+            candidate_id=current_user_id,
+            keywords=body.keywords,
+            location=body.location,
+            remote_only=body.remote_only,
+            date_posted_within_days=body.date_posted_within_days,
+            limit=body.limit,
+            easy_apply_only=body.easy_apply_only,
+        )
+    )
     return _to_response(agent)
 
 
@@ -110,18 +112,21 @@ async def get_my_search_agent(
 async def update_search_agent(
     agent_id: UUID,
     body: SearchAgentUpdateRequest,
-    _current_user_id: CurrentUserIdDep,
+    current_user_id: CurrentUserIdDep,
     use_case: UpdateSearchAgentDep,
 ) -> SearchAgentResponse:
-    agent = await use_case.execute(UpdateSearchAgentCommand(
-        agent_id=agent_id,
-        keywords=body.keywords,
-        location=body.location,
-        remote_only=body.remote_only,
-        date_posted_within_days=body.date_posted_within_days,
-        limit=body.limit,
-        easy_apply_only=body.easy_apply_only,
-    ))
+    agent = await use_case.execute(
+        UpdateSearchAgentCommand(
+            agent_id=agent_id,
+            candidate_id=current_user_id,
+            keywords=body.keywords,
+            location=body.location,
+            remote_only=body.remote_only,
+            date_posted_within_days=body.date_posted_within_days,
+            limit=body.limit,
+            easy_apply_only=body.easy_apply_only,
+        )
+    )
     return _to_response(agent)
 
 
@@ -137,10 +142,10 @@ async def update_search_agent(
 )
 async def delete_search_agent(
     agent_id: UUID,
-    _current_user_id: CurrentUserIdDep,
+    current_user_id: CurrentUserIdDep,
     use_case: DeleteSearchAgentDep,
 ) -> Response:
-    await use_case.execute(agent_id)
+    await use_case.execute(agent_id, current_user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -158,10 +163,10 @@ async def delete_search_agent(
 )
 async def run_search_agent(
     agent_id: UUID,
-    _current_user_id: CurrentUserIdDep,
+    current_user_id: CurrentUserIdDep,
     use_case: RunSearchAgentDep,
 ) -> RunSearchAgentResponse:
-    result = await use_case.execute(agent_id)
+    result = await use_case.execute(agent_id, current_user_id)
     return RunSearchAgentResponse(
         agent=_to_response(result.agent),
         jobs_found=result.jobs_found,

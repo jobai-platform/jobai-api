@@ -32,18 +32,22 @@ async def _persist_refresh_token(db_session, jwt_service, user_id: UUID, token: 
     claims = jwt_service.decode_token(token)
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     repo = SQLAlchemyRefreshTokenRepository(db_session)
-    await repo.save(RefreshToken(
-        id=uuid4(),
-        token_hash=token_hash,
-        user_id=user_id,
-        expires_at=_expires_at_from_claim(claims["exp"]),
-    ))
+    await repo.save(
+        RefreshToken(
+            id=uuid4(),
+            token_hash=token_hash,
+            user_id=user_id,
+            expires_at=_expires_at_from_claim(claims["exp"]),
+        )
+    )
 
 
 @pytest.mark.asyncio
 async def test_logout_returns_204_and_expires_refresh_cookie(client, db_session, create_user_in_db, jwt_service):
     user = await create_user_in_db("logout@example.com")
-    refresh_token = jwt_service.create_refresh_token(subject=str(user.id), extra={"role": user.role, "email": user.email})
+    refresh_token = jwt_service.create_refresh_token(
+        subject=str(user.id), extra={"role": user.role, "email": user.email}
+    )
     await _persist_refresh_token(db_session, jwt_service, user.id, refresh_token)
     client.cookies.set("refresh_token", refresh_token)
 
@@ -58,7 +62,9 @@ async def test_logout_returns_204_and_expires_refresh_cookie(client, db_session,
 @pytest.mark.asyncio
 async def test_refresh_cookie_replay_after_logout_returns_401(client, db_session, create_user_in_db, jwt_service):
     user = await create_user_in_db("replay@example.com")
-    refresh_token = jwt_service.create_refresh_token(subject=str(user.id), extra={"role": user.role, "email": user.email})
+    refresh_token = jwt_service.create_refresh_token(
+        subject=str(user.id), extra={"role": user.role, "email": user.email}
+    )
     await _persist_refresh_token(db_session, jwt_service, user.id, refresh_token)
     client.cookies.set("refresh_token", refresh_token)
 
@@ -81,13 +87,9 @@ async def test_logout_without_refresh_cookie_returns_204(client):
 
 
 @pytest.mark.asyncio
-async def test_refresh_returns_200_with_new_cookie_and_access_token(
-    client, db_session, create_user_in_db, jwt_service
-):
+async def test_refresh_returns_200_with_new_cookie_and_access_token(client, db_session, create_user_in_db, jwt_service):
     user = await create_user_in_db("refresh@example.com")
-    old_token = jwt_service.create_refresh_token(
-        subject=str(user.id), extra={"role": user.role, "email": user.email}
-    )
+    old_token = jwt_service.create_refresh_token(subject=str(user.id), extra={"role": user.role, "email": user.email})
     await _persist_refresh_token(db_session, jwt_service, user.id, old_token)
     client.cookies.set("refresh_token", old_token)
 
@@ -228,10 +230,28 @@ async def test_register_returns_201_with_access_token_and_httponly_cookie(client
 
 
 @pytest.mark.asyncio
+async def test_public_registration_cannot_assign_privileged_role_or_inactive_state(client):
+    response = await client.post(
+        "/api/v1/auth/register",
+        json=_VALID_PAYLOAD
+        | {
+            "email": "public-role-attempt@example.com",
+            "role": "admin",
+            "is_active": False,
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["user"]["role"] == "user"
+    assert response.json()["user"]["is_active"] is True
+
+
+@pytest.mark.asyncio
 async def test_register_with_username_persists_and_returns_it_from_users_me(client, db_session):
     response = await client.post(
         "/api/v1/auth/register",
-        json=_VALID_PAYLOAD | {
+        json=_VALID_PAYLOAD
+        | {
             "email": "john.doe@example.com",
             "username": "john.doe",
         },
@@ -241,9 +261,7 @@ async def test_register_with_username_persists_and_returns_it_from_users_me(clie
     body = response.json()
     assert body["user"]["username"] == "john.doe"
 
-    persisted = await db_session.scalar(
-        select(UserModel).where(UserModel.id == UUID(body["user"]["id"]))
-    )
+    persisted = await db_session.scalar(select(UserModel).where(UserModel.id == UUID(body["user"]["id"])))
     assert persisted is not None
     assert persisted.username == "john.doe"
 
@@ -275,7 +293,8 @@ async def test_register_returns_409_on_duplicate_username(client, create_user_in
 
     response = await client.post(
         "/api/v1/auth/register",
-        json=_VALID_PAYLOAD | {
+        json=_VALID_PAYLOAD
+        | {
             "email": "other@example.com",
             "username": "john.doe",
         },
@@ -313,10 +332,10 @@ async def test_register_returns_409_on_duplicate_email(client, create_user_in_db
 async def test_register_returns_422_on_weak_password(client):
     """422 si le mot de passe ne respecte pas D4 (≥12, maj, chiffre, spécial)."""
     weak_passwords = [
-        "short1A!",          # < 12 chars
+        "short1A!",  # < 12 chars
         "nouppercase1!aaa",  # no uppercase
-        "NoDigitHere!!!a",   # no digit
-        "NoSpecialChar1a",   # no special char
+        "NoDigitHere!!!a",  # no digit
+        "NoSpecialChar1a",  # no special char
     ]
     for pwd in weak_passwords:
         response = await client.post(

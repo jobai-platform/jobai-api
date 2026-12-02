@@ -17,13 +17,13 @@ The repository contains implemented slices for Users/Auth, Job Search, AI Analys
 
 Critical/High findings were converted into child tickets JOB-154, JOB-155, JOB-156 and JOB-157 under JOB-152. No production system was touched.
 
-Notion comparison is incomplete: searches for JobAI MVP, auth/security, billing, SearchAgent and frontend API contracts returned no relevant JobAI product/engineering source; only generic learning pages were accessible. The repository and Linear ticket were therefore used as the available evidence, and this limitation requires follow-up with Zeus/PO.
+Notion was successfully consulted, but the connected workspace currently exposes a personal `Learning & Career Lab`, not an authoritative JobAI product/engineering specification. The relevant pages were [Learning & Career Lab](https://app.notion.com/p/3d4b3eda2a2680aea5f8e0ab400ddec3?pvs=204), [Career Lab](https://app.notion.com/p/3d4b3eda2a2681e5b1eff4f86ef6bc21?pvs=204), [Knowledge Base](https://app.notion.com/p/3d4b3eda2a26810ca09ce6ec1828131c?pvs=204), [FastAPI / GCP session](https://app.notion.com/p/3d4b3eda2a2681d696f5ea0b2ec690fc?pvs=204) and [LangGraph session](https://app.notion.com/p/3d4b3eda2a2681ddb75ace717144d99c?pvs=204). They contain learning goals and technology notes, but no adopted MVP contract, security policy, acceptance criteria or bounded-context specification. The repository, `UBIQUITOUS_LANGUAGE.md` and Linear ticket therefore remain the applicable sources of truth; the missing product documentation is itself an audit gap for follow-up with Zeus/PO.
 
 ## Method and commands
 
 - Read `AGENTS.md`, `../UBIQUITOUS_LANGUAGE.md`, JOB-152 and the backend source/docs.
 - Mapped routes, application use cases, domain entities, infrastructure adapters, migrations and tests.
-- Searched Notion with JobAI-specific terms; no relevant source was returned.
+- Searched and fetched Notion pages with JobAI-specific terms. Access is working, but the available pages are learning material rather than adopted product/engineering documentation; links and assessment are recorded above.
 - `poetry run pytest -q` → **426 passed, 131 deselected**.
 - `poetry run pytest -m integration -q` → blocked by unavailable PostgreSQL at `localhost:5433`; the fixture fails while opening the async connection (`PermissionError: [Errno 1] Operation not permitted`). The run was interrupted after confirming the repeated DB setup failure.
 - `poetry run alembic heads` → one head: `c9d2f7a1b4e8`.

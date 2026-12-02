@@ -12,8 +12,10 @@ from app.infrastructure.persistence.models.subscription import SubscriptionModel
 class FakeCreateCheckoutUseCase:
     def __init__(self, url="https://checkout.test"):
         self.url = url
+        self.idempotency_key = None
 
-    async def execute(self, user_id, target_plan, success_url, cancel_url):
+    async def execute(self, user_id, target_plan, success_url, cancel_url, idempotency_key=None):
+        self.idempotency_key = idempotency_key
         return CheckoutSessionResult(checkout_url=self.url)
 
 
@@ -92,11 +94,43 @@ async def test_checkout_session_route(client, create_user_in_db):
         "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
     }
 
-    resp = await client.post("/api/v1/stripe/checkout-session", json=payload)
+    resp = await client.post(
+        "/api/v1/stripe/checkout-session",
+        json=payload,
+        headers={"Idempotency-Key": "checkout-route-1"},
+    )
 
     assert resp.status_code == 202
     body = resp.json()
     assert body["checkout_url"].rstrip("/") == fake_uc.url.rstrip("/")
+
+
+@pytest.mark.asyncio
+async def test_checkout_session_route_forwards_idempotency_header(client, create_user_in_db):
+    user = await create_user_in_db(email="idempotency@test.com")
+    fake_uc = FakeCreateCheckoutUseCase()
+
+    from app import main as app_module
+    from app.core.dependency import get_create_checkout_session_use_case
+    from app.presentation.security.deps import get_current_user_id
+
+    app_module.app.dependency_overrides[get_create_checkout_session_use_case] = lambda: fake_uc
+    app_module.app.dependency_overrides[get_current_user_id] = lambda: user.id
+
+    payload = {
+        "plan": "pro",
+        "success_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/success",
+        "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
+    }
+
+    resp = await client.post(
+        "/api/v1/stripe/checkout-session",
+        json=payload,
+        headers={"Idempotency-Key": "checkout-route-1"},
+    )
+
+    assert resp.status_code == 202
+    assert fake_uc.idempotency_key == "checkout-route-1"
 
 
 @pytest.mark.asyncio
@@ -117,6 +151,7 @@ async def test_checkout_session_rejects_external_return_url(client, create_user_
             "success_url": "https://evil.example/success",
             "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
         },
+        headers={"Idempotency-Key": "checkout-external-url-1"},
     )
 
     assert response.status_code == 422
@@ -142,6 +177,30 @@ async def test_checkout_session_rejects_http_return_url_in_production(client, cr
             "plan": "pro",
             "success_url": "http://app.jobai.test/billing/success",
             "cancel_url": "https://app.jobai.test/billing/cancel",
+        },
+        headers={"Idempotency-Key": "checkout-production-url-1"},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_checkout_session_requires_idempotency_header(client, create_user_in_db):
+    user = await create_user_in_db(email="missing-idempotency@test.com")
+
+    from app import main as app_module
+    from app.core.dependency import get_create_checkout_session_use_case
+    from app.presentation.security.deps import get_current_user_id
+
+    app_module.app.dependency_overrides[get_create_checkout_session_use_case] = lambda: FakeCreateCheckoutUseCase()
+    app_module.app.dependency_overrides[get_current_user_id] = lambda: user.id
+
+    response = await client.post(
+        "/api/v1/stripe/checkout-session",
+        json={
+            "plan": "pro",
+            "success_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/success",
+            "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
         },
     )
 

@@ -13,6 +13,7 @@ class SubscriptionRepository(ABC):
     """
     Abstract base class that represents a subscription repository.
     """
+
     @abstractmethod
     async def get_by_user_id(self, user_id: UUID) -> Subscription | None:
         """
@@ -21,7 +22,6 @@ class SubscriptionRepository(ABC):
         :return: Subscription object.
         """
         raise NotImplementedError()
-
 
     @abstractmethod
     async def get_by_stripe_subscription_id(
@@ -35,7 +35,6 @@ class SubscriptionRepository(ABC):
         """
         raise NotImplementedError()
 
-
     @abstractmethod
     async def create(self, subscription: Subscription) -> Subscription:
         """
@@ -44,7 +43,6 @@ class SubscriptionRepository(ABC):
         :return: Subscription object.
         """
         raise NotImplementedError()
-
 
     @abstractmethod
     async def update(self, subscription: Subscription) -> Subscription | None:
@@ -61,6 +59,7 @@ class BillingPriceRepository(ABC):
     Abstract base class that represents a billing price repository.
     Billing prices are synchronized from stripe and stored locally.
     """
+
     @abstractmethod
     async def upsert(self, price: BillingPrice) -> BillingPrice:
         """
@@ -103,6 +102,7 @@ class BillingGateway(ABC):
     """
     Port for external billing provides, currently Stripe.
     """
+
     @abstractmethod
     async def create_checkout_session(
         self,
@@ -112,6 +112,7 @@ class BillingGateway(ABC):
         plan: str,
         success_url: str,
         cancel_url: str,
+        idempotency_key: str | None = None,
     ) -> str:
         """
         Create a Stripe checkout session for a given user.
@@ -120,6 +121,7 @@ class BillingGateway(ABC):
         :param plan: Plan name.
         :param success_url: URL to redirect after successful payment.
         :param cancel_url: URL to redirect after canceled payment.
+        :param idempotency_key: Stable key used to prevent duplicate sessions.
         :return: Checkout session URL.
         """
         raise NotImplementedError()
@@ -175,7 +177,6 @@ class BillingGateway(ABC):
         :return: List of normalized Stripe prices.
         """
         raise NotImplementedError()
-
 
     @abstractmethod
     async def verify_and_construct_event(self, payload: bytes, signature: str) -> dict:

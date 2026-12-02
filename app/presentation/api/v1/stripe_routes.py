@@ -152,12 +152,14 @@ async def create_checkout_session(
     payload: CreateCheckoutSessionRequest,
     current_user_id: CurrentUserIdDep,
     use_case: CreateCheckoutDep,
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=1, max_length=255),
 ):
     result = await use_case.execute(
         user_id=current_user_id,
         target_plan=payload.plan,
         success_url=str(payload.success_url),
         cancel_url=str(payload.cancel_url),
+        idempotency_key=idempotency_key,
     )
     return CreateCheckoutSessionResponse(checkout_url=result.checkout_url)
 

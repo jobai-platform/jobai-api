@@ -13,6 +13,7 @@ class FakeBillingGateway(BillingGateway):
         plan: str,
         success_url: str,
         cancel_url: str,
+        idempotency_key: str | None = None,
     ) -> str:
         return "https://fake-checkout.stripe.com/session"
 

@@ -327,10 +327,15 @@ def get_register_use_case(
 def get_create_checkout_session_use_case(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
     billing_gateway: Annotated[BillingGateway, Depends(get_billing_gateway)],
+    subscription_repository: Annotated[
+        SubscriptionRepository,
+        Depends(get_subscription_repository),
+    ],
 ) -> CreateCheckoutSessionUseCase:
     return CreateCheckoutSessionUseCase(
         user_repository=user_repository,
         billing_gateway=billing_gateway,
+        subscription_repository=subscription_repository,
     )
 
 

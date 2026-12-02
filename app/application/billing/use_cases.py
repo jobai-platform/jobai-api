@@ -141,9 +141,11 @@ class CreateCheckoutSessionUseCase:
         self,
         user_repository: UserRepository,
         billing_gateway: BillingGateway,
+        subscription_repository: SubscriptionRepository,
     ) -> None:
         self.user_repository = user_repository
         self.billing_gateway = billing_gateway
+        self.subscription_repository = subscription_repository
 
     async def execute(
         self,
@@ -151,6 +153,7 @@ class CreateCheckoutSessionUseCase:
         target_plan: str,
         success_url: str,
         cancel_url: str,
+        idempotency_key: str | None = None,
     ) -> CheckoutSessionResult:
         """
         Create checkout session.
@@ -176,6 +179,12 @@ class CreateCheckoutSessionUseCase:
                 details=f"Invalid subscription plan: '{target_plan}.'",
             ) from exc
 
+        if plan != Plan.PRO:
+            raise BadRequestError(
+                code="pro_checkout_only",
+                details="Only the Pro plan is available through this checkout flow.",
+            )
+
         # Fetch the user email for Stripe and verify the user exists before checkout creation.
         user = await self.user_repository.get_by_id(user_id)
         if not user:
@@ -185,12 +194,30 @@ class CreateCheckoutSessionUseCase:
                 details=f"User not found: {user_id}",
             )
 
+        current_subscription = await self.subscription_repository.get_by_user_id(user_id)
+        if current_subscription is None:
+            raise BadRequestError(
+                code="subscription_required",
+                details="An active Freemium subscription is required before upgrading to Pro.",
+            )
+        if current_subscription.plan != Plan.FREEMIUM:
+            raise BadRequestError(
+                code="upgrade_not_allowed",
+                details="Only a Candidate on Freemium can start the Pro upgrade flow.",
+            )
+        if current_subscription.status != SubscriptionStatus.ACTIVE:
+            raise BadRequestError(
+                code="subscription_not_ready",
+                details="The current Subscription is not ready for a Pro upgrade.",
+            )
+
         checkout_url = await self.billing_gateway.create_checkout_session(
             email=str(user.email),
             user_id=user.id,
             plan=plan.value,
             success_url=success_url,
             cancel_url=cancel_url,
+            idempotency_key=idempotency_key,
         )
 
         return CheckoutSessionResult(checkout_url=checkout_url)

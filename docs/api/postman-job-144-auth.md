@@ -1,6 +1,6 @@
 # JOB-144 — Authentification email et LinkedIn
 
-Variables Postman requises : `base_url` (par défaut `http://localhost:5001`), `auth_email`, `password`, `access_token`, `linkedin_redirect_uri`, `linkedin_state` et `linkedin_code`.
+Variables Postman requises : `base_url` (par défaut `http://localhost:5001`), `auth_email`, `password`, `access_token`, `linkedin_api_redirect_uri`, `linkedin_frontend_redirect_uri`, `linkedin_state` et `linkedin_code`.
 
 Les endpoints `register`, `token` et LinkedIn déposent le refresh token dans le cookie `refresh_token` (`HttpOnly`, `Secure`, `SameSite=Lax`, durée 7 jours). Postman doit conserver son cookie jar et suivre les redirections. Le refresh token n’est jamais renvoyé dans le JSON.
 
@@ -77,7 +77,7 @@ Le login réutilise `{{auth_email}}` généré par la requête register. Le test
 #### Request
 
 ```text
-GET {{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_redirect_uri}}
+GET {{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_api_redirect_uri}}
 ```
 
 #### Réponses
@@ -89,10 +89,12 @@ GET {{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_redirect_uri}}
 
 ```bash
 curl --get "{{base_url}}/api/v1/auth/linkedin" \
-  --data-urlencode "redirect_uri={{linkedin_redirect_uri}}"
+  --data-urlencode "redirect_uri={{linkedin_api_redirect_uri}}"
 ```
 
-Stocker `state` dans `linkedin_state` et réutiliser exactement la redirect URI configurée pour le callback.
+Stocker `state` dans `linkedin_state` et conserver le cookie `linkedin_oauth_state` dans le cookie jar Postman. L’URI envoyée au callback POST doit être exactement la même que celle utilisée pour démarrer OAuth.
+
+Pour Postman, utiliser `linkedin_api_redirect_uri`. Pour le frontend, utiliser `linkedin_frontend_redirect_uri` lorsqu’il démarre OAuth dans le navigateur, puis transmettre cette même URI au callback API.
 
 ### POST /api/v1/auth/linkedin/callback
 
@@ -105,7 +107,7 @@ Stocker `state` dans `linkedin_state` et réutiliser exactement la redirect URI 
 ```json
 {
   "code": "{{linkedin_code}}",
-  "redirect_uri": "{{linkedin_redirect_uri}}",
+  "redirect_uri": "{{linkedin_api_redirect_uri}}",
   "state": "{{linkedin_state}}"
 }
 ```
@@ -117,15 +119,16 @@ Stocker `state` dans `linkedin_state` et réutiliser exactement la redirect URI 
 | 200 | Callback accepté | `{ "access_token": "...", "is_new_user": true, "token_type": "Bearer" }` |
 | 401 | Code/provider LinkedIn invalide | `{ "code": "linkedin_auth_failed", "detail": "..." }` |
 | 409 | Email déjà utilisé par un compte password | `{ "code": "email_already_used", "detail": "..." }` |
+| 400 | State absent du cookie ou différent | `{ "detail": "Invalid LinkedIn OAuth state" }` |
 | 422 | Code, redirect URI ou state manquant | `{ "code": "validation_error", "detail": "Request validation failed", "errors": [...] }` |
 
 ```bash
 curl --request POST "{{base_url}}/api/v1/auth/linkedin/callback" \
   --header 'Content-Type: application/json' \
-  --data '{"code":"{{linkedin_code}}","redirect_uri":"{{linkedin_redirect_uri}}","state":"{{linkedin_state}}"}'
+  --data '{"code":"{{linkedin_code}}","redirect_uri":"{{linkedin_api_redirect_uri}}","state":"{{linkedin_state}}"}'
 ```
 
-Le test Postman vérifie `200`, `is_new_user`, l’access token et le cookie refresh sans exposer le refresh token dans le body.
+Le test Postman vérifie `200`, `is_new_user`, l’access token et le cookie refresh sans exposer le refresh token dans le body. Pour le flux frontend, remplacer `linkedin_api_redirect_uri` par `linkedin_frontend_redirect_uri` après récupération du code et du state côté frontend.
 
 ### GET /api/v1/auth/linkedin/callback
 
@@ -150,9 +153,10 @@ Le test Postman vérifie le code, le `state` retourné et la redirect URI, puis 
 
 ## Scénarios Postman
 
-1. Nominal email : register ou token retourne `200/201`, stocke l’access token et conserve le cookie refresh.
-2. Erreur principale : token avec mauvais mot de passe retourne `401`; aucun refresh token n’est présent dans le body.
-3. Edge case confirmé : register avec mot de passe faible retourne `422`; callback LinkedIn avec email password existant retourne `409 email_already_used`.
+1. Nominal Postman : démarrer OAuth avec `linkedin_api_redirect_uri`, conserver le cookie d’état, puis appeler le callback API.
+2. Nominal frontend : démarrer OAuth avec `linkedin_frontend_redirect_uri`, récupérer code/state côté frontend, puis appeler le même callback API avec cette URI.
+3. Erreur principale : callback avec un state différent retourne `400`; le use case n’est pas appelé.
+4. Edge case confirmé : callback LinkedIn avec email password existant retourne `409 email_already_used`.
 
 Collection importable : [`postman-job-144-auth.collection.json`](postman-job-144-auth.collection.json)
 
@@ -162,5 +166,5 @@ Commentaire prêt à copier :
 ✅ Doc Postman générée pour JOB-144 — register/login email et LinkedIn OAuth
 Collection : https://blue-flare-706156.postman.co/workspace/JobAI-Plateform~fb7eef77-96f4-4e1c-9525-2bb73d0fdcaf/collection/14287755-68ec21c2-207f-4763-aaf7-aa931a955ca6
 Scénarios : nominal · credentials invalides · mot de passe faible / collision email LinkedIn
-Variables requises : base_url · auth_email · password · access_token · linkedin_redirect_uri · linkedin_state · linkedin_code
+Variables requises : base_url · auth_email · password · access_token · linkedin_api_redirect_uri · linkedin_frontend_redirect_uri · linkedin_state · linkedin_code
 ```

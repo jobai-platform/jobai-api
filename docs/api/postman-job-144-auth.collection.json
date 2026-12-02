@@ -10,7 +10,8 @@
     { "key": "access_token", "value": "" },
     { "key": "auth_email", "value": "" },
     { "key": "password", "value": "SecurePass1!" },
-    { "key": "linkedin_redirect_uri", "value": "" },
+    { "key": "linkedin_api_redirect_uri", "value": "http://localhost:5001/api/v1/auth/linkedin/callback" },
+    { "key": "linkedin_frontend_redirect_uri", "value": "http://localhost:3001/auth/linkedin/callback" },
     { "key": "linkedin_state", "value": "" },
     { "key": "linkedin_code", "value": "" }
   ],
@@ -61,7 +62,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "url": { "raw": "{{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_redirect_uri}}", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin"], "query": [{ "key": "redirect_uri", "value": "{{linkedin_redirect_uri}}" }] }
+        "url": { "raw": "{{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_api_redirect_uri}}", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin"], "query": [{ "key": "redirect_uri", "value": "{{linkedin_api_redirect_uri}}" }] }
       },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
         "pm.test('Status 200', () => pm.response.to.have.status(200));",
@@ -92,11 +93,11 @@
       "request": {
         "method": "POST",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"code\": \"{{linkedin_code}}\",\n  \"redirect_uri\": \"{{linkedin_redirect_uri}}\",\n  \"state\": \"{{linkedin_state}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "body": { "mode": "raw", "raw": "{\n  \"code\": \"{{linkedin_code}}\",\n  \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\",\n  \"state\": \"{{linkedin_state}}\"\n}", "options": { "raw": { "language": "json" } } },
         "url": { "raw": "{{base_url}}/api/v1/auth/linkedin/callback", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin", "callback"] }
       },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-        "pm.test('Status is an expected callback result', () => pm.expect(pm.response.code).to.be.oneOf([200, 401, 409, 422]));",
+        "pm.test('Status is an expected callback result', () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 409, 422]));",
         "if (pm.response.code === 200) { const body = pm.response.json(); pm.expect(body.refresh_token).to.be.undefined; pm.collectionVariables.set('access_token', body.access_token); }"
       ] } }]
     }

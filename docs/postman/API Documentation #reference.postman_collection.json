@@ -97,7 +97,7 @@
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\":\"AQRTmZaiLEMRQsCT3IwnYs0pratOOz8oGxwUwQBeiItnDZrvlbPk75h53gD_6rZAM6H4Ner3Wtf9cp7GukD8vFx9sGOnIRFFpMs50mhwagdtK1il0DY_KC5rlOSO5KbnPqNVQQX21h3ed5w_paK_UnM8OydNx3s0xhbAvIFZIKupDDuRS3i3gpfWHCoTHKOdVcd4uH7hLARjENhakHg\",\n    \"redirect_uri\": \"http://localhost:5001/api/v1/auth/linkedin/callback\"\n}",
+              "raw": "{\n    \"code\": \"{{linkedin_code}}\",\n    \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\",\n    \"state\": \"{{linkedin_state}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -152,7 +152,7 @@
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\":\"AQS0hS22mQjDR12Ja6E7LcLt7mKGTCaoN7nBb1USHC5vz80KJTu6684UOvchLb3J70PKVCodh-zQFsA_kZ4ESsNb3GfKR0FSHQWRPTORmuYQdxpn5PKLGy6PaOe1ui1ZxDb6gqInJZqByhqbz6bQ9NBHlUDBGverM_loN57xBnIRsTxsphGY_yVOjUejf0qBtRLmRbBcD2CyeZ90k-I\",\n    \"redirect_uri\": \"http://localhost:5001/api/v1/auth/linkedin/callback\"\n}",
+              "raw": "{\n    \"code\": \"{{linkedin_code}}\",\n    \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\",\n    \"state\": \"{{linkedin_state}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -189,7 +189,7 @@
               "raw": "{\n  \"email\": \"{{$randomEmail}}\",\n  \"username\": \"{{$randomUserName}}\",\n  \"first_name\": \"{{$randomFirstName}}\",\n  \"last_name\": \"{{$randomLastName}}\",\n  //\"password\": \"{{$randomPassword}}\",\n  \"password\": \"123456789\",\n  //  \"is_active\": \"{{$randomBoolean}}\",\n  \"stripe_customer_id\": \"{{$randomUUID}}\",\n  \"role\": \"admin\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/auth/linkedin?redirect_uri=http://localhost:5001/api/v1/auth/linkedin/callback",
+              "raw": "{{baseUrl}}/auth/linkedin?redirect_uri={{linkedin_api_redirect_uri}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -200,7 +200,7 @@
               "query": [
                 {
                   "key": "redirect_uri",
-                  "value": "http://localhost:5001/api/v1/auth/linkedin/callback"
+                  "value": "{{linkedin_api_redirect_uri}}"
                 }
               ]
             }
@@ -1273,6 +1273,26 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:5001/api/v1"
+    },
+    {
+      "key": "linkedin_api_redirect_uri",
+      "value": "http://localhost:5001/api/v1/auth/linkedin/callback",
+      "type": "string"
+    },
+    {
+      "key": "linkedin_frontend_redirect_uri",
+      "value": "http://localhost:3001/auth/linkedin/callback",
+      "type": "string"
+    },
+    {
+      "key": "linkedin_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "linkedin_state",
+      "value": "",
+      "type": "string"
     },
     {
       "key": "reset_email",

@@ -31,6 +31,7 @@ from app.presentation.api.v1.schemas.auth import (
     LinkedInCallbackRequest,
     LinkedInCallbackResponse,
     LinkedInCodeResponse,
+    LinkedInLinkRequest,
     RegisterRequest,
     RegisterResponse,
     ResetPasswordRequest,
@@ -314,7 +315,7 @@ async def linkedin_callback(
     summary="Link LinkedIn to an existing authenticated account",
 )
 async def linkedin_link(
-    body: LinkedInCallbackRequest,
+    body: LinkedInLinkRequest,
     use_case: LinkedInOAuthUseCaseDep,
     current_user_id: Annotated[UUID, Depends(get_current_user_id)],
 ) -> None:

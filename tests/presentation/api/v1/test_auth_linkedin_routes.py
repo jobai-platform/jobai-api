@@ -13,6 +13,7 @@ from app.application.auth.linkedin_oauth_use_case import LinkedInOAuthUseCase
 from app.application.auth.use_cases import LinkedInAuthResult
 from app.core.dependency import get_linkedin_callback_use_case, get_linkedin_oauth_use_case
 from app.domain.common.exceptions import ConflictError, UnauthorizedError
+from app.presentation.api.v1.schemas.auth import LinkedInCallbackRequest, LinkedInLinkRequest
 
 
 def _make_fake_callback_use_case(
@@ -46,6 +47,23 @@ def _make_fake_oauth_use_case() -> MagicMock:
 
 def _set_linkedin_state_cookie(client, state: str = "csrf-token-xyz") -> None:
     client.cookies.set("linkedin_oauth_state", state)
+
+
+def test_linkedin_link_request_does_not_require_oauth_state() -> None:
+    request = LinkedInLinkRequest(
+        code="linkedin-code",
+        redirect_uri="http://localhost:5001/api/v1/auth/linkedin/callback",
+    )
+
+    assert request.code == "linkedin-code"
+
+
+def test_linkedin_callback_request_requires_oauth_state() -> None:
+    with pytest.raises(ValueError):
+        LinkedInCallbackRequest(
+            code="linkedin-code",
+            redirect_uri="http://localhost:5001/api/v1/auth/linkedin/callback",
+        )
 
 
 # ---------------------------------------------------------------------------

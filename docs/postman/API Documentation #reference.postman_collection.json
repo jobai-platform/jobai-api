@@ -152,7 +152,7 @@
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"{{linkedin_code}}\",\n    \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\",\n    \"state\": \"{{linkedin_state}}\"\n}",
+              "raw": "{\n    \"code\": \"{{linkedin_code}}\",\n    \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

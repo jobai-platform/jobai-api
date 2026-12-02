@@ -1,6 +1,7 @@
 import hmac
 import secrets
 from typing import Annotated
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -243,7 +244,7 @@ async def linkedin_auth_url(
         state,
         max_age=600,
         httponly=True,
-        secure=True,
+        secure=urlsplit(settings.PUBLIC_API_BASE_URL).scheme == "https",
         samesite="lax",
         path="/",
     )

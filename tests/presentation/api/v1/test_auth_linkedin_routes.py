@@ -72,7 +72,9 @@ async def test_get_linkedin_auth_url_returns_200_with_state(client):
     assert "linkedin.com" in data["authorization_url"]
     assert "state" in data
     assert data["state"]  # non-empty — frontend stores for CSRF check
-    assert "linkedin_oauth_state=" in response.headers["set-cookie"]
+    set_cookie_header = response.headers["set-cookie"]
+    assert "linkedin_oauth_state=" in set_cookie_header
+    assert "Secure" not in set_cookie_header  # local default uses http://localhost
 
 
 @pytest.mark.asyncio

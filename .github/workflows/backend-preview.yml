@@ -1,4 +1,5 @@
 name: Backend Preview
+# Keep preview deployments attached to the feature branch for PR required checks.
 
 on:
   push:

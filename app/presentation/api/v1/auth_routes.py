@@ -1,3 +1,4 @@
+import hmac
 import secrets
 from typing import Annotated
 from uuid import UUID
@@ -42,6 +43,7 @@ router = APIRouter(
 
 REFRESH_TOKEN_COOKIE_NAME = "refresh_token"
 REFRESH_TOKEN_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+LINKEDIN_OAUTH_STATE_COOKIE_NAME = "linkedin_oauth_state"
 
 
 def get_auth_service(
@@ -230,11 +232,21 @@ async def reset_password(
 )
 async def linkedin_auth_url(
     redirect_uri: str,
+    response: Response,
     use_case: LinkedInOAuthUseCaseDep,
 ) -> LinkedInAuthUrlResponse:
     """Return the LinkedIn authorization URL and state token for CSRF verification."""
     state = secrets.token_urlsafe(16)
     url = use_case.build_authorization_url(redirect_uri=redirect_uri, state=state)
+    response.set_cookie(
+        LINKEDIN_OAUTH_STATE_COOKIE_NAME,
+        state,
+        max_age=600,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
     return LinkedInAuthUrlResponse(authorization_url=url, state=state)
 
 
@@ -265,10 +277,19 @@ async def linkedin_callback_get(code: str, state: str = "") -> LinkedInCodeRespo
 )
 async def linkedin_callback(
     body: LinkedInCallbackRequest,
+    request: Request,
     response: Response,
     use_case: LinkedInCallbackUseCaseDep,
 ) -> LinkedInCallbackResponse:
     """Exchange the LinkedIn authorization code for a JWT. Sets refresh_token as httpOnly cookie."""
+    expected_state = request.cookies.get(LINKEDIN_OAUTH_STATE_COOKIE_NAME)
+    if not expected_state or not hmac.compare_digest(body.state.encode(), expected_state.encode()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid LinkedIn OAuth state",
+        )
+
+    response.delete_cookie(LINKEDIN_OAUTH_STATE_COOKIE_NAME, path="/")
     result = await use_case.execute(code=body.code, redirect_uri=body.redirect_uri)
     response.set_cookie(
         REFRESH_TOKEN_COOKIE_NAME,

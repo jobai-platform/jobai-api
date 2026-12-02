@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.application.storage.ports import DownloadedFile, StorageGateway, UploadedFile
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
@@ -15,7 +15,12 @@ _ALLOWED_MIME_TYPES = {
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
-_MAX_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_CV_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+_MIME_TO_EXTENSION = {
+    "application/pdf": "pdf",
+    "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+}
 _URL_SPLIT_DEPTH = 4
 
 
@@ -39,7 +44,7 @@ class UploadCVUseCase:
 
         if not cmd.data:
             raise BadRequestError(code="invalid_file", details="File is empty")
-        if len(cmd.data) > _MAX_SIZE_BYTES:
+        if len(cmd.data) > MAX_CV_SIZE_BYTES:
             raise BadRequestError(code="file_too_large", details="File exceeds 5 MB limit")
         if cmd.content_type not in _ALLOWED_MIME_TYPES:
             raise BadRequestError(
@@ -47,7 +52,8 @@ class UploadCVUseCase:
                 details="Only PDF and Word documents are accepted",
             )
 
-        key = f"cvs/{cmd.user_id}/{cmd.filename}"
+        _validate_file_signature(cmd.content_type, cmd.data)
+        key = f"cvs/{cmd.user_id}/{uuid4()}.{_MIME_TO_EXTENSION[cmd.content_type]}"
         uploaded = await self._storage.upload(
             bucket="jobai-cvs",
             key=key,
@@ -99,3 +105,15 @@ def _extract_key(url: str) -> str:
     # url is like http://host:port/bucket/cvs/user/file — extract key after /bucket/
     parts = url.split("/", _URL_SPLIT_DEPTH)
     return parts[_URL_SPLIT_DEPTH] if len(parts) > _URL_SPLIT_DEPTH else url
+
+
+def _validate_file_signature(content_type: str, data: bytes) -> None:
+    signatures = {
+        "application/pdf": data.startswith(b"%PDF-"),
+        "application/msword": data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": data.startswith(
+            b"PK\x03\x04"
+        ),
+    }
+    if not signatures[content_type]:
+        raise BadRequestError(code="invalid_file", details="File content does not match its type")

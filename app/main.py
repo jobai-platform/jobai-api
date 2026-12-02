@@ -10,6 +10,7 @@ from app.core.logging import setup_logging
 from app.core.rate_limiting import limiter
 from app.presentation.api.exception_handlers import setup_exception_handlers
 from app.presentation.middlewares.request_context import RequestContextMiddleware
+from app.presentation.middlewares.upload_request_limit import UploadRequestLimitMiddleware
 
 
 async def _rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(UploadRequestLimitMiddleware)
 
     setup_routers(app, prefix="/api/v1")
     setup_exception_handlers(app) # This need to be called on the handler.py

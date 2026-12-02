@@ -104,3 +104,22 @@ async def test_upload_my_avatar_rejects_invalid_file(client, create_user_in_db, 
     app.dependency_overrides.pop(get_user_service, None)
 
     assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_upload_my_avatar_returns_413_before_use_case_for_oversized_file(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(email="avatar-too-large@example.com", password="securepassword")
+    token = jwt_service.create_access_token(subject=str(user.id), extra={"role": "user", "email": user.email})
+    fake_service = AsyncMock(spec=UserService)
+    app.dependency_overrides[get_user_service] = lambda: fake_service
+
+    response = await client.post(
+        "/api/v1/users/me/avatar",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("avatar.png", io.BytesIO(b"x" * (5 * 1024 * 1024 + 1)), "image/png")},
+    )
+
+    app.dependency_overrides.pop(get_user_service, None)
+
+    assert response.status_code == 413
+    fake_service.upload_avatar.assert_not_awaited()

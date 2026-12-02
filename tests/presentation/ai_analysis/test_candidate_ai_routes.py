@@ -36,6 +36,19 @@ async def test_get_candidate_analyses_returns_list(ai_client, auth_headers_for, 
 
 
 @pytest.mark.asyncio
+async def test_get_candidate_analyses_returns_403_for_another_candidate(
+    ai_client, auth_headers_for
+):
+    response = await ai_client.get(
+        f"/api/v1/candidates/{uuid4()}/analyses/",
+        headers=auth_headers_for(uuid4()),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "candidate_access_forbidden"
+
+
+@pytest.mark.asyncio
 async def test_post_candidate_index_stores_embedding(
     ai_client,
     auth_headers_for,
@@ -53,6 +66,17 @@ async def test_post_candidate_index_stores_embedding(
     assert response.status_code == 202
     assert response.json() == {"message": "indexing started"}
     assert await fake_vector_store.get_candidate(candidate_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_post_candidate_index_returns_403_for_another_candidate(ai_client, auth_headers_for):
+    response = await ai_client.post(
+        f"/api/v1/candidates/{uuid4()}/index",
+        headers=auth_headers_for(uuid4()),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "candidate_access_forbidden"
 
 
 @pytest.mark.asyncio
@@ -80,7 +104,22 @@ async def test_get_candidate_job_matches_returns_ranked_jobs(
 
 
 @pytest.mark.asyncio
-async def test_get_candidate_job_matches_returns_404_when_candidate_not_indexed(ai_client, auth_headers_for):
+async def test_get_candidate_job_matches_returns_403_for_another_candidate(
+    ai_client, auth_headers_for
+):
+    response = await ai_client.get(
+        f"/api/v1/candidates/{uuid4()}/job-matches/",
+        headers=auth_headers_for(uuid4()),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "candidate_access_forbidden"
+
+
+@pytest.mark.asyncio
+async def test_get_candidate_job_matches_returns_404_when_candidate_not_indexed(
+    ai_client, auth_headers_for
+):
     candidate_id = uuid4()
 
     response = await ai_client.get(

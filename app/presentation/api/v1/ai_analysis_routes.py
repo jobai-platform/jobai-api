@@ -49,7 +49,8 @@ async def compute_match_score(
         ComputeMatchScoreCommand(
             candidate_id=body.candidate_id,
             job_posting_id=body.job_posting_id,
-        )
+        ),
+        current_user_id=current_user_id,
     )
     response.status_code = _status_code_for(analysis.status)
     response.headers["Location"] = f"/api/v1/analyses/{analysis.id}"
@@ -67,7 +68,7 @@ async def get_analysis(
     current_user_id: CurrentUserIdDep,
     use_case: GetAnalysisDep,
 ) -> AnalysisResponse:
-    analysis = await use_case.execute(analysis_id)
+    analysis = await use_case.execute(analysis_id, current_user_id)
     return AnalysisResponse.from_domain(analysis)
 
 
@@ -82,7 +83,7 @@ async def list_candidate_analyses(
     current_user_id: CurrentUserIdDep,
     use_case: GetAnalysisDep,
 ) -> list[AnalysisResponse]:
-    analyses = await use_case.find_by_candidate(candidate_id)
+    analyses = await use_case.find_by_candidate(candidate_id, current_user_id)
     return [AnalysisResponse.from_domain(analysis) for analysis in analyses]
 
 
@@ -98,7 +99,11 @@ async def get_candidate_job_matches(
     use_case: GetCandidateJobMatchesDep,
     top_k: int = 20,
 ) -> list[JobMatchResponse]:
-    matches = await use_case.execute(candidate_id=candidate_id, top_k=top_k)
+    matches = await use_case.execute(
+        candidate_id=candidate_id,
+        current_user_id=current_user_id,
+        top_k=top_k,
+    )
     return [JobMatchResponse.from_domain(match) for match in matches]
 
 
@@ -112,7 +117,7 @@ async def index_candidate_profile(
     current_user_id: CurrentUserIdDep,
     use_case: IndexCandidateProfileDep,
 ) -> dict[str, str]:
-    await use_case.execute(candidate_id)
+    await use_case.execute(candidate_id, current_user_id)
     return {"message": "indexing started"}
 
 

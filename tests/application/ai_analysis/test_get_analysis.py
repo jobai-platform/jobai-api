@@ -6,7 +6,7 @@ import pytest
 from app.application.ai_analysis.use_cases import GetAnalysisUseCase
 from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
-from app.domain.common.exceptions import NotFoundError
+from app.domain.common.exceptions import ForbiddenError, NotFoundError
 from tests.fakes.ai_analysis.in_memory_ai_analysis_repo import InMemoryAIAnalysisRepository
 
 
@@ -31,7 +31,7 @@ async def test_get_analysis_returns_analysis_when_found():
     await repo.save(analysis)
 
     use_case = GetAnalysisUseCase(repo=repo)
-    result = await use_case.execute(analysis_id=analysis.id)
+    result = await use_case.execute(analysis_id=analysis.id, current_user_id=analysis.candidate_id)
 
     assert result.id == analysis.id
     assert result.status == AnalysisStatus.COMPLETED
@@ -43,4 +43,17 @@ async def test_get_analysis_raises_not_found_when_missing():
     use_case = GetAnalysisUseCase(repo=repo)
 
     with pytest.raises(NotFoundError, match="AIAnalysis"):
-        await use_case.execute(analysis_id=uuid4())
+        await use_case.execute(analysis_id=uuid4(), current_user_id=uuid4())
+
+
+@pytest.mark.asyncio
+async def test_get_analysis_raises_forbidden_for_another_candidate():
+    repo = InMemoryAIAnalysisRepository()
+    analysis = _make_analysis()
+    await repo.save(analysis)
+
+    with pytest.raises(ForbiddenError, match="candidate_access_forbidden"):
+        await GetAnalysisUseCase(repo=repo).execute(
+            analysis_id=analysis.id,
+            current_user_id=uuid4(),
+        )

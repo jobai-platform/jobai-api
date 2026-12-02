@@ -15,9 +15,17 @@ from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
 from app.domain.ai_analysis.ports import EmbeddingPort
 from app.domain.ai_analysis.services.model_router import ModelRouter
-from app.domain.common.exceptions import BadRequestError, NotFoundError
+from app.domain.common.exceptions import BadRequestError, ForbiddenError, NotFoundError
 
 logger = logging.getLogger(__name__)
+
+
+def _ensure_candidate_access(candidate_id: UUID, current_user_id: UUID) -> None:
+    if candidate_id != current_user_id:
+        raise ForbiddenError(
+            code="candidate_access_forbidden",
+            details="Candidates may only access their own AI analyses and embeddings.",
+        )
 
 
 class GenerateEmbeddingsUseCase:
@@ -98,11 +106,7 @@ class AnalyzeJobDescriptionUseCase:
 
         # Strip markdown code fences if the LLM wraps JSON in ```json ... ```
         clean = (
-            response.strip()
-            .removeprefix("```json")
-            .removeprefix("```")
-            .removesuffix("```")
-            .strip()
+            response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         )
 
         try:
@@ -119,16 +123,20 @@ class GetAnalysisUseCase:
     def __init__(self, repo: AIAnalysisRepository) -> None:
         self._repo = repo
 
-    async def execute(self, analysis_id: UUID) -> AIAnalysis:
+    async def execute(self, analysis_id: UUID, current_user_id: UUID) -> AIAnalysis:
         analysis = await self._repo.find_by_id(analysis_id)
         if analysis is None:
             raise NotFoundError(
                 code="ai_analysis_not_found",
                 details=f"AIAnalysis {analysis_id} not found.",
             )
+        _ensure_candidate_access(analysis.candidate_id, current_user_id)
         return analysis
 
-    async def find_by_candidate(self, candidate_id: UUID, limit: int = 20) -> list[AIAnalysis]:
+    async def find_by_candidate(
+        self, candidate_id: UUID, current_user_id: UUID, limit: int = 20
+    ) -> list[AIAnalysis]:
+        _ensure_candidate_access(candidate_id, current_user_id)
         return await self._repo.find_by_candidate(candidate_id, limit=limit)
 
 
@@ -146,7 +154,8 @@ class ComputeMatchScoreUseCase:
         self._repo = repo
         self._pipeline = pipeline
 
-    async def execute(self, command: ComputeMatchScoreCommand) -> AIAnalysis:
+    async def execute(self, command: ComputeMatchScoreCommand, current_user_id: UUID) -> AIAnalysis:
+        _ensure_candidate_access(command.candidate_id, current_user_id)
         existing = await self._repo.find_by_candidate_and_job(
             command.candidate_id, command.job_posting_id
         )
@@ -210,7 +219,8 @@ class IndexCandidateProfileUseCase:
         self._embedding = embedding
         self._vector_store = vector_store
 
-    async def execute(self, user_id: UUID) -> None:
+    async def execute(self, user_id: UUID, current_user_id: UUID) -> None:
+        _ensure_candidate_access(user_id, current_user_id)
         profile = await self._profile_repo.get_by_user_id(user_id)
         if profile is None:
             raise NotFoundError(
@@ -273,8 +283,10 @@ class GetCandidateJobMatchesUseCase:
     async def execute(
         self,
         candidate_id: UUID,
+        current_user_id: UUID,
         top_k: int = 10,
     ) -> list[SimilarityResult]:
+        _ensure_candidate_access(candidate_id, current_user_id)
         candidate_embedding = await self._vector_store.get_candidate(candidate_id)
         if candidate_embedding is None:
             raise NotFoundError(

@@ -6,6 +6,7 @@ import pytest
 from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
 from app.domain.ai_analysis.value_objects import MatchScore
+from app.infrastructure.security.jwt_service import JWTService, JWTSettings
 
 
 def _analysis(candidate_id, job_posting_id, status: AnalysisStatus) -> AIAnalysis:
@@ -56,6 +57,20 @@ async def test_post_analyses_returns_completed_match(ai_client, auth_headers_for
 
 
 @pytest.mark.asyncio
+async def test_post_analyses_returns_403_when_candidate_does_not_match_token(
+    ai_client, auth_headers_for
+):
+    response = await ai_client.post(
+        "/api/v1/analyses/",
+        headers=auth_headers_for(uuid4()),
+        json={"candidate_id": str(uuid4()), "job_posting_id": str(uuid4())},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "candidate_access_forbidden"
+
+
+@pytest.mark.asyncio
 async def test_post_analyses_returns_202_for_pending_existing_analysis(
     ai_client,
     auth_headers_for,
@@ -95,6 +110,22 @@ async def test_get_analysis_returns_analysis(ai_client, auth_headers_for, fake_a
 
 
 @pytest.mark.asyncio
+async def test_get_analysis_returns_403_for_another_candidate(
+    ai_client, auth_headers_for, fake_analysis_repo
+):
+    analysis = _analysis(uuid4(), uuid4(), AnalysisStatus.COMPLETED)
+    await fake_analysis_repo.save(analysis)
+
+    response = await ai_client.get(
+        f"/api/v1/analyses/{analysis.id}",
+        headers=auth_headers_for(uuid4()),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "candidate_access_forbidden"
+
+
+@pytest.mark.asyncio
 async def test_get_analysis_returns_404_when_missing(ai_client, auth_headers_for):
     response = await ai_client.get(
         f"/api/v1/analyses/{uuid4()}",
@@ -109,6 +140,32 @@ async def test_get_analysis_returns_404_when_missing(ai_client, auth_headers_for
 async def test_post_analyses_requires_authentication(ai_client):
     response = await ai_client.post(
         "/api/v1/analyses/",
+        json={"candidate_id": str(uuid4()), "job_posting_id": str(uuid4())},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "invalid_authentication"
+
+
+@pytest.mark.asyncio
+async def test_post_analyses_rejects_expired_access_token(ai_client, jwt_service):
+    expired_jwt_service = JWTService(
+        JWTSettings(
+            secret=jwt_service.cfg.secret,
+            algorithm=jwt_service.cfg.algorithm,
+            access_token_expire_minutes=-1,
+            issuer=jwt_service.cfg.issuer,
+            audience=jwt_service.cfg.audience,
+        )
+    )
+    token = expired_jwt_service.create_access_token(
+        subject=str(uuid4()),
+        extra={"role": "user", "email": "candidate@test.com"},
+    )
+
+    response = await ai_client.post(
+        "/api/v1/analyses/",
+        headers={"Authorization": f"Bearer {token}"},
         json={"candidate_id": str(uuid4()), "job_posting_id": str(uuid4())},
     )
 

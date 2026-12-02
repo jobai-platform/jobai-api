@@ -13,6 +13,12 @@ AGENTS.md
 CLAUDE.md
 SKILL.md
 
+# Repository-local Codex skills are versioned configuration.
+!/.agents/
+!/.agents/skills/
+!/.agents/skills/**/
+!/.agents/skills/**/SKILL.md
+
 __pycache__/
 *.pyc
 *.pyo

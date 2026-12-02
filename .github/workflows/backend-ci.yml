@@ -1,4 +1,5 @@
 name: Backend CI
+# Keep the required CI check synchronized on feature-branch pull requests.
 on:
   pull_request:
     paths:

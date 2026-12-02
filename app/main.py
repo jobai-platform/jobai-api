@@ -20,7 +20,7 @@ async def _rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded)
 
 
 def create_app() -> FastAPI:
-    # Setup logging, config, database connections, etc. here if needed
+    # Initialize logging, configuration, and database-related application state.
     setup_logging()
 
     app = FastAPI(

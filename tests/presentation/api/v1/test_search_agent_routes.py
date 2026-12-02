@@ -1,6 +1,8 @@
-import pytest
+from datetime import UTC
 from unittest.mock import AsyncMock
 from uuid import uuid4
+
+import pytest
 
 from app.application.job_search.search_agent_use_cases import (
     CreateSearchAgentUseCase,
@@ -22,18 +24,19 @@ from app.main import app
 
 
 def _make_agent(**kwargs) -> SearchAgent:
-    defaults = dict(
-        id=uuid4(),
-        candidate_id=uuid4(),
-        keywords="python developer",
-        location="Zurich",
-    )
+    defaults = {
+        "id": uuid4(),
+        "candidate_id": uuid4(),
+        "keywords": "python developer",
+        "location": "Zurich",
+    }
     return SearchAgent(**{**defaults, **kwargs})
 
 
 # ---------------------------------------------------------------------------
 # POST /search-agents
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_create_search_agent_returns_201(client, create_user_in_db, jwt_service):
@@ -119,6 +122,7 @@ async def test_create_search_agent_returns_409_when_exists(client, create_user_i
 # GET /search-agents/me
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_search_agent_returns_200(client, create_user_in_db, jwt_service):
     user = await create_user_in_db(email="agent_get@test.com", password="secret")
@@ -171,6 +175,7 @@ async def test_get_search_agent_returns_null_when_none(client, create_user_in_db
 # PUT /search-agents/{agent_id}
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_update_search_agent_returns_200(client, create_user_in_db, jwt_service):
     user = await create_user_in_db(email="agent_update@test.com", password="secret")
@@ -194,6 +199,9 @@ async def test_update_search_agent_returns_200(client, create_user_in_db, jwt_se
 
     assert response.status_code == 200
     assert response.json()["keywords"] == "data engineer"
+    command = fake_uc.execute.await_args.args[0]
+    assert command.agent_id == agent_id
+    assert command.candidate_id == user.id
 
 
 @pytest.mark.asyncio
@@ -226,6 +234,7 @@ async def test_update_search_agent_returns_404_when_not_found(client, create_use
 # DELETE /search-agents/{agent_id}
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_delete_search_agent_returns_204(client, create_user_in_db, jwt_service):
     user = await create_user_in_db(email="agent_delete@test.com", password="secret")
@@ -246,6 +255,7 @@ async def test_delete_search_agent_returns_204(client, create_user_in_db, jwt_se
     app.dependency_overrides.pop(get_delete_search_agent_use_case, None)
 
     assert response.status_code == 204
+    fake_uc.execute.assert_awaited_once_with(agent_id, user.id)
 
 
 @pytest.mark.asyncio
@@ -277,10 +287,13 @@ async def test_delete_search_agent_returns_404_when_not_found(client, create_use
 # POST /search-agents/{agent_id}/run
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_run_search_agent_returns_200(client, create_user_in_db, jwt_service):
     from datetime import datetime, timezone
+
     from app.application.job_search.search_agent_use_cases import RunSearchAgentResult
+
     user = await create_user_in_db(email="agent_run@test.com", password="secret")
     token = jwt_service.create_access_token(
         subject=str(user.id),
@@ -288,7 +301,7 @@ async def test_run_search_agent_returns_200(client, create_user_in_db, jwt_servi
     )
     agent_id = uuid4()
     fake_agent = _make_agent(id=agent_id, candidate_id=user.id)
-    fake_agent.last_run_at = datetime.now(timezone.utc)
+    fake_agent.last_run_at = datetime.now(UTC)
     fake_uc = AsyncMock(spec=RunSearchAgentUseCase)
     fake_uc.execute.return_value = RunSearchAgentResult(agent=fake_agent, jobs_found=5)
     app.dependency_overrides[get_run_search_agent_use_case] = lambda: fake_uc
@@ -304,6 +317,7 @@ async def test_run_search_agent_returns_200(client, create_user_in_db, jwt_servi
     data = response.json()
     assert data["agent"]["last_run_at"] is not None
     assert data["jobs_found"] == 5
+    fake_uc.execute.assert_awaited_once_with(agent_id, user.id)
 
 
 @pytest.mark.asyncio

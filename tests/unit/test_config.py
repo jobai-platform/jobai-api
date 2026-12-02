@@ -8,6 +8,21 @@ _VALID_SECRET_KEY = "A7!production-secret-key-2026-xy"
 _VALID_PASSWORD_RESET_KEY = "B9#password-reset-signing-key-26"
 
 
+def test_default_linkedin_allowed_redirect_uris_include_api_and_frontend(monkeypatch):
+    import app.core.config as config_module
+
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://localhost:5001")
+    monkeypatch.setattr(config_module, "_FRONTEND_ORIGIN", "http://localhost:3001")
+
+    assert config_module._default_linkedin_allowed_redirect_uris() == ",".join(
+        [
+            "http://localhost:5001/api/v1/auth/linkedin/callback",
+            "http://localhost:3001/auth/linkedin/callback",
+            "http://127.0.0.1:3001/auth/linkedin/callback",
+        ]
+    )
+
+
 def test_settings_reads_ollama_base_url_from_env(monkeypatch):
     """GIVEN OLLAMA_BASE_URL is set in the environment
     WHEN Settings is instantiated

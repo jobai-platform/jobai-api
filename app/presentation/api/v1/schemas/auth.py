@@ -80,6 +80,11 @@ class LinkedInCallbackRequest(BaseModel):
     state: str = Field(min_length=1)
 
 
+class LinkedInLinkRequest(BaseModel):
+    code: str
+    redirect_uri: str
+
+
 class LinkedInAuthUrlResponse(BaseModel):
     authorization_url: str
     state: str  # frontend stores this in sessionStorage for CSRF verification
@@ -94,3 +99,4 @@ class LinkedInCallbackResponse(BaseModel):
 class LinkedInCodeResponse(BaseModel):
     code: str
     redirect_uri: str
+    state: str

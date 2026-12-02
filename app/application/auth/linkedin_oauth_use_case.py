@@ -2,6 +2,7 @@ import logging
 from uuid import UUID
 
 from app.application.auth.ports import LinkedInOAuthGateway
+from app.application.auth.redirect_uri import validate_linkedin_redirect_uri
 from app.application.users.ports import UserRepository
 from app.domain.common.exceptions import ConflictError, NotFoundError, UnauthorizedError
 from app.domain.users.value_objects import LinkedInProfile
@@ -22,15 +23,17 @@ class LinkedInOAuthUseCase:
         self,
         oauth_gateway: LinkedInOAuthGateway,
         user_repo: UserRepository,
+        allowed_redirect_uris: tuple[str, ...] | None = None,
     ) -> None:
         self._gateway = oauth_gateway
         self._user_repo = user_repo
+        self._allowed_redirect_uris = allowed_redirect_uris
 
     def build_authorization_url(self, redirect_uri: str, state: str) -> str:
+        if self._allowed_redirect_uris is not None:
+            redirect_uri = validate_linkedin_redirect_uri(redirect_uri, self._allowed_redirect_uris)
         logger.debug(
-            "LinkedInOAuth.build_authorization_url: redirect_uri=%r state=%r",
-            redirect_uri,
-            state,
+            "LinkedInOAuth.build_authorization_url: authorization URL requested",
         )
         return self._gateway.build_authorization_url(redirect_uri=redirect_uri, state=state)
 
@@ -46,10 +49,9 @@ class LinkedInOAuthUseCase:
           NotFoundError      — if current_user_id doesn't exist
           ConflictError      — if the linkedin_id is already attached to a different account
         """
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: user_id=%s starting code exchange",
-            current_user_id,
-        )
+        if self._allowed_redirect_uris is not None:
+            redirect_uri = validate_linkedin_redirect_uri(redirect_uri, self._allowed_redirect_uris)
+        logger.info("LinkedInOAuth.link_to_existing_user: starting code exchange")
         try:
             profile: LinkedInProfile = await self._gateway.exchange_code(code, redirect_uri)
         except Exception as exc:
@@ -59,19 +61,11 @@ class LinkedInOAuthUseCase:
                 details="LinkedIn authentication failed. Please try again.",
             ) from exc
 
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: code exchanged linkedin_id=%r email=%r",
-            profile.linkedin_id,
-            profile.email,
-        )
+        logger.info("LinkedInOAuth.link_to_existing_user: code exchanged")
 
         taken = await self._user_repo.find_by_linkedin_id(profile.linkedin_id)
         if taken and taken.id != current_user_id:
-            logger.warning(
-                "LinkedInOAuth.link_to_existing_user: linkedin_id=%r already attached to user_id=%s",
-                profile.linkedin_id,
-                taken.id,
-            )
+            logger.warning("LinkedInOAuth.link_to_existing_user: identity already linked")
             raise ConflictError(
                 code="linkedin_already_linked",
                 details="This LinkedIn account is already linked to another user.",
@@ -83,8 +77,4 @@ class LinkedInOAuthUseCase:
 
         user.attach_linkedin(profile)
         await self._user_repo.update(user.id, user)
-        logger.info(
-            "LinkedInOAuth.link_to_existing_user: linkedin_id=%r linked to user_id=%s",
-            profile.linkedin_id,
-            user.id,
-        )
+        logger.info("LinkedInOAuth.link_to_existing_user: identity linked")

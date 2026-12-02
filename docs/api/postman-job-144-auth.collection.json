@@ -1,0 +1,105 @@
+{
+  "info": {
+    "_postman_id": "job-144-auth",
+    "name": "JOB-144 Auth email et LinkedIn",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Register, login and LinkedIn OAuth flows for JobAI backend. Refresh tokens are kept in the Postman cookie jar."
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5001" },
+    { "key": "access_token", "value": "" },
+    { "key": "auth_email", "value": "" },
+    { "key": "password", "value": "SecurePass1!" },
+    { "key": "linkedin_api_redirect_uri", "value": "http://localhost:5001/api/v1/auth/linkedin/callback" },
+    { "key": "linkedin_frontend_redirect_uri", "value": "http://localhost:3001/auth/linkedin/callback" },
+    { "key": "linkedin_state", "value": "" },
+    { "key": "linkedin_code", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "POST /api/v1/auth/register",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{auth_email}}\",\n  \"username\": \"candidate\",\n  \"password\": \"{{password}}\",\n  \"first_name\": \"Thomas\",\n  \"last_name\": \"Dupont\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Status 201', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json();",
+        "pm.test('Access token returned', () => pm.expect(body.access_token).to.be.a('string').and.not.empty);",
+        "pm.test('Refresh token absent from body', () => pm.expect(body).not.have.property('refresh_token'));",
+        "pm.collectionVariables.set('access_token', body.access_token);"
+      ] } }, { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+        "pm.collectionVariables.set('auth_email', pm.variables.replaceIn('{{$randomEmail}}'));"
+      ] } }]
+    },
+    {
+      "name": "POST /api/v1/auth/token",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "username", "value": "{{auth_email}}", "type": "text" },
+          { "key": "password", "value": "{{password}}", "type": "text" }
+        ] },
+        "url": { "raw": "{{base_url}}/api/v1/auth/token", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "token"] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const body = pm.response.json();",
+        "pm.test('Access token returned', () => pm.expect(body.access_token).to.be.a('string').and.not.empty);",
+        "pm.test('Refresh token absent from body', () => pm.expect(body).not.have.property('refresh_token'));",
+        "pm.collectionVariables.set('access_token', body.access_token);"
+      ] } }]
+    },
+    {
+      "name": "GET /api/v1/auth/linkedin",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{base_url}}/api/v1/auth/linkedin?redirect_uri={{linkedin_api_redirect_uri}}", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin"], "query": [{ "key": "redirect_uri", "value": "{{linkedin_api_redirect_uri}}" }] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const body = pm.response.json();",
+        "pm.test('Authorization URL returned', () => pm.expect(body.authorization_url).to.include('linkedin.com'));",
+        "pm.test('State returned', () => pm.expect(body.state).to.be.a('string').and.not.empty);",
+        "pm.collectionVariables.set('linkedin_state', body.state);"
+      ] } }]
+    },
+    {
+      "name": "GET /api/v1/auth/linkedin/callback",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{base_url}}/api/v1/auth/linkedin/callback?code={{linkedin_code}}&state={{linkedin_state}}", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin", "callback"], "query": [{ "key": "code", "value": "{{linkedin_code}}" }, { "key": "state", "value": "{{linkedin_state}}" }] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const body = pm.response.json();",
+        "pm.test('Code returned', () => pm.expect(body.code).to.be.a('string').and.not.empty);",
+        "pm.test('State echoed', () => pm.expect(body.state).to.eql(pm.collectionVariables.get('linkedin_state')));",
+        "pm.test('Redirect URI returned', () => pm.expect(body.redirect_uri).to.be.a('string').and.not.empty);",
+        "pm.collectionVariables.set('linkedin_code', body.code);"
+      ] } }]
+    },
+    {
+      "name": "POST /api/v1/auth/linkedin/callback",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"code\": \"{{linkedin_code}}\",\n  \"redirect_uri\": \"{{linkedin_api_redirect_uri}}\",\n  \"state\": \"{{linkedin_state}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": { "raw": "{{base_url}}/api/v1/auth/linkedin/callback", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "linkedin", "callback"] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Status is an expected callback result', () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 409, 422]));",
+        "if (pm.response.code === 200) { const body = pm.response.json(); pm.expect(body.refresh_token).to.be.undefined; pm.collectionVariables.set('access_token', body.access_token); }"
+      ] } }]
+    }
+  ]
+}

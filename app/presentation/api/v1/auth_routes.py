@@ -1,5 +1,7 @@
+import hmac
 import secrets
 from typing import Annotated
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -29,6 +31,7 @@ from app.presentation.api.v1.schemas.auth import (
     LinkedInCallbackRequest,
     LinkedInCallbackResponse,
     LinkedInCodeResponse,
+    LinkedInLinkRequest,
     RegisterRequest,
     RegisterResponse,
     ResetPasswordRequest,
@@ -42,6 +45,7 @@ router = APIRouter(
 
 REFRESH_TOKEN_COOKIE_NAME = "refresh_token"
 REFRESH_TOKEN_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+LINKEDIN_OAUTH_STATE_COOKIE_NAME = "linkedin_oauth_state"
 
 
 def get_auth_service(
@@ -230,11 +234,21 @@ async def reset_password(
 )
 async def linkedin_auth_url(
     redirect_uri: str,
+    response: Response,
     use_case: LinkedInOAuthUseCaseDep,
 ) -> LinkedInAuthUrlResponse:
     """Return the LinkedIn authorization URL and state token for CSRF verification."""
     state = secrets.token_urlsafe(16)
     url = use_case.build_authorization_url(redirect_uri=redirect_uri, state=state)
+    response.set_cookie(
+        LINKEDIN_OAUTH_STATE_COOKIE_NAME,
+        state,
+        max_age=600,
+        httponly=True,
+        secure=urlsplit(settings.PUBLIC_API_BASE_URL).scheme == "https",
+        samesite="lax",
+        path="/",
+    )
     return LinkedInAuthUrlResponse(authorization_url=url, state=state)
 
 
@@ -244,7 +258,7 @@ async def linkedin_auth_url(
     status_code=status.HTTP_200_OK,
     summary="LinkedIn OAuth redirect — returns code as JSON (dev helper)",
     description=(
-        "LinkedIn redirects here after authorization. Returns the code and redirect_uri as JSON "
+        "LinkedIn redirects here after authorization. Returns the code, state and redirect_uri as JSON "
         "for easy copy-paste in Postman."
     ),
 )
@@ -253,6 +267,7 @@ async def linkedin_callback_get(code: str, state: str = "") -> LinkedInCodeRespo
     return LinkedInCodeResponse(
         code=code,
         redirect_uri=settings.LINKEDIN_REDIRECT_URI,
+        state=state,
     )
 
 
@@ -264,10 +279,19 @@ async def linkedin_callback_get(code: str, state: str = "") -> LinkedInCodeRespo
 )
 async def linkedin_callback(
     body: LinkedInCallbackRequest,
+    request: Request,
     response: Response,
     use_case: LinkedInCallbackUseCaseDep,
 ) -> LinkedInCallbackResponse:
     """Exchange the LinkedIn authorization code for a JWT. Sets refresh_token as httpOnly cookie."""
+    expected_state = request.cookies.get(LINKEDIN_OAUTH_STATE_COOKIE_NAME)
+    if not expected_state or not hmac.compare_digest(body.state.encode(), expected_state.encode()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid LinkedIn OAuth state",
+        )
+
+    response.delete_cookie(LINKEDIN_OAUTH_STATE_COOKIE_NAME, path="/")
     result = await use_case.execute(code=body.code, redirect_uri=body.redirect_uri)
     response.set_cookie(
         REFRESH_TOKEN_COOKIE_NAME,
@@ -291,7 +315,7 @@ async def linkedin_callback(
     summary="Link LinkedIn to an existing authenticated account",
 )
 async def linkedin_link(
-    body: LinkedInCallbackRequest,
+    body: LinkedInLinkRequest,
     use_case: LinkedInOAuthUseCaseDep,
     current_user_id: Annotated[UUID, Depends(get_current_user_id)],
 ) -> None:

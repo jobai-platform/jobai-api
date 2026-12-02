@@ -473,6 +473,7 @@ def get_linkedin_oauth_use_case(
     return LinkedInOAuthUseCase(
         oauth_gateway=get_linkedin_oauth_adapter(),
         user_repo=user_repo,
+        allowed_redirect_uris=settings.LINKEDIN_ALLOWED_REDIRECT_URIS,
     )
 
 
@@ -483,6 +484,7 @@ def get_linkedin_callback_use_case(
         Depends(get_assign_freemium_on_signup_use_case),
     ],
     profile_repo: Annotated[CandidateProfileRepository, Depends(get_candidate_profile_repository)],
+    refresh_token_repo: Annotated[RefreshTokenRepository, Depends(get_refresh_token_repository)],
 ) -> LinkedInCallbackUseCase:
     return LinkedInCallbackUseCase(
         oauth_gateway=get_linkedin_oauth_adapter(),
@@ -490,6 +492,8 @@ def get_linkedin_callback_use_case(
         token_service=JWTTokenServiceAdapter(),
         freemium_use_case=freemium,
         profile_repo=profile_repo,
+        refresh_token_repo=refresh_token_repo,
+        allowed_redirect_uris=settings.LINKEDIN_ALLOWED_REDIRECT_URIS,
     )
 
 

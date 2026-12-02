@@ -24,14 +24,14 @@ async def test_register_creates_user_with_hashed_password():
 
     user = await service.register(
         email="user@example.com",
-        password="securepassword",
+        password="Securepassword1!",
         username="testuser",
     )
 
     assert user.id is not None
     assert isinstance(user.email, Email)
     assert str(user.email) == "user@example.com"
-    assert str(user.hashed_password) == "hashed_securepassword"
+    assert str(user.hashed_password) == "hashed_Securepassword1!"
     assert user.role == "user"
     assert user.is_active is True
 
@@ -42,10 +42,10 @@ async def test_register_fails_if_email_already_exists_normalized():
     hashing_service = DummyHashingService()
     service = UserService(user_repo=user_repo, pwd_hasher=hashing_service)
 
-    await service.register(email="USER@example.com", password="securepassword")
+    await service.register(email="USER@example.com", password="Securepassword1!")
 
     with pytest.raises(ConflictError):
-        await service.register(email="  user@EXAMPLE.com  ", password="othersecurepassword")
+        await service.register(email="  user@EXAMPLE.com  ", password="Othersecurepass1!")
 
 
 @pytest.mark.asyncio

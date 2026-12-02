@@ -3,6 +3,8 @@ Tests TDD pour LinkedInCallbackUseCase
 Bounded Context : Users / Auth
 Layer : application
 """
+import hashlib
+from datetime import UTC, datetime, timedelta
 from typing import Optional, Mapping
 from unittest.mock import AsyncMock
 
@@ -15,18 +17,29 @@ from app.domain.common.exceptions import ConflictError, UnauthorizedError
 from app.domain.users.entities import Candidate
 from app.domain.users.value_objects import Email, LinkedInProfile
 from tests.fakes.auth.fake_oauth_gateway import FakeOAuthGateway
+from tests.fakes.auth.in_memory_refresh_token_repo import InMemoryRefreshTokenRepository
 from tests.fakes.users.in_memory_user_repo import InMemoryUserRepository
 
 
 class FakeTokenService(TokenService):
+    def __init__(self) -> None:
+        self._refresh_claims: dict[str, Mapping[str, object]] = {}
+
     def create_access_token(self, subject: str, extra: Optional[Mapping] = None) -> str:
         return f"access-{subject}"
 
     def create_refresh_token(self, subject: str, extra: Optional[Mapping] = None) -> str:
-        return f"refresh-{subject}"
+        token = f"refresh-{subject}"
+        self._refresh_claims[token] = {
+            "sub": subject,
+            "type": "refresh",
+            "jti": "jti",
+            "exp": datetime.now(UTC) + timedelta(days=7),
+        }
+        return token
 
     def decode_token(self, token: str) -> Mapping:
-        return {}
+        return self._refresh_claims[token]
 
     def validate_refresh_token(self, token: str) -> str:
         raise NotImplementedError
@@ -81,6 +94,26 @@ async def test_callback_creates_new_candidate_and_returns_is_new_user_true():
     assert user is not None
     assert user.linkedin_id == "li_abc123"
     assert user.hashed_password is None
+
+
+@pytest.mark.asyncio
+async def test_callback_persists_refresh_token_for_rotation():
+    profile = _make_profile()
+    refresh_repo = InMemoryRefreshTokenRepository()
+    repo = InMemoryUserRepository()
+    freemium = AsyncMock()
+    use_case = LinkedInCallbackUseCase(
+        oauth_gateway=FakeOAuthGateway(profile=profile),
+        user_repo=repo,
+        token_service=FakeTokenService(),
+        freemium_use_case=freemium,
+        refresh_token_repo=refresh_repo,
+    )
+
+    result = await use_case.execute(code="code", redirect_uri="https://cb")
+
+    token_hash = hashlib.sha256(result.refresh_token.encode()).hexdigest()
+    assert await refresh_repo.find_by_token_hash(token_hash) is not None
 
 
 @pytest.mark.asyncio

@@ -13,6 +13,7 @@ from app.application.auth.linkedin_oauth_use_case import LinkedInOAuthUseCase
 from app.application.auth.use_cases import LinkedInAuthResult
 from app.core.dependency import get_linkedin_callback_use_case, get_linkedin_oauth_use_case
 from app.domain.common.exceptions import ConflictError, UnauthorizedError
+from app.presentation.api.v1.schemas.auth import LinkedInCallbackRequest, LinkedInLinkRequest
 
 
 def _make_fake_callback_use_case(
@@ -44,6 +45,27 @@ def _make_fake_oauth_use_case() -> MagicMock:
     return fake
 
 
+def _set_linkedin_state_cookie(client, state: str = "csrf-token-xyz") -> None:
+    client.cookies.set("linkedin_oauth_state", state)
+
+
+def test_linkedin_link_request_does_not_require_oauth_state() -> None:
+    request = LinkedInLinkRequest(
+        code="linkedin-code",
+        redirect_uri="http://localhost:5001/api/v1/auth/linkedin/callback",
+    )
+
+    assert request.code == "linkedin-code"
+
+
+def test_linkedin_callback_request_requires_oauth_state() -> None:
+    with pytest.raises(ValueError):
+        LinkedInCallbackRequest(
+            code="linkedin-code",
+            redirect_uri="http://localhost:5001/api/v1/auth/linkedin/callback",
+        )
+
+
 # ---------------------------------------------------------------------------
 # GET /api/v1/auth/linkedin — authorization URL + state
 # ---------------------------------------------------------------------------
@@ -68,6 +90,9 @@ async def test_get_linkedin_auth_url_returns_200_with_state(client):
     assert "linkedin.com" in data["authorization_url"]
     assert "state" in data
     assert data["state"]  # non-empty — frontend stores for CSRF check
+    set_cookie_header = response.headers["set-cookie"]
+    assert "linkedin_oauth_state=" in set_cookie_header
+    assert "Secure" not in set_cookie_header  # local default uses http://localhost
 
 
 @pytest.mark.asyncio
@@ -90,6 +115,7 @@ async def test_linkedin_callback_get_uses_public_api_base_url(monkeypatch, clien
 
     assert response.status_code == 200
     assert response.json()["redirect_uri"] == "https://api.preview.test/api/v1/auth/linkedin/callback"
+    assert response.json()["state"] == "csrf-token-xyz"
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +135,7 @@ async def test_linkedin_callback_new_user_returns_200_with_cookie_and_is_new_use
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client)
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",
@@ -142,6 +169,7 @@ async def test_linkedin_callback_existing_user_returns_200_with_is_new_user_fals
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client)
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",
@@ -173,6 +201,7 @@ async def test_linkedin_callback_returns_409_on_email_conflict(client):
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client)
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",
@@ -201,6 +230,7 @@ async def test_linkedin_callback_returns_401_on_bad_code(client):
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client)
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",
@@ -234,6 +264,25 @@ async def test_linkedin_callback_returns_422_on_empty_state(client):
     assert response.status_code == 422
 
 
+@pytest.mark.asyncio
+async def test_linkedin_callback_rejects_state_not_bound_to_oauth_session(client):
+    fake = _make_fake_callback_use_case()
+
+    from app.main import app
+    app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client, state="state-created-for-this-session")
+
+    response = await client.post(
+        "/api/v1/auth/linkedin/callback",
+        json={"code": "attacker_code", "redirect_uri": "https://app.jobai.io/cb", "state": "attacker-state"},
+    )
+
+    app.dependency_overrides.pop(get_linkedin_callback_use_case, None)
+
+    assert response.status_code == 400
+    fake.execute.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # POST /api/v1/auth/linkedin/callback — 409 body contains actionable detail
 # ---------------------------------------------------------------------------
@@ -249,6 +298,7 @@ async def test_linkedin_callback_409_body_has_actionable_detail(client):
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client, state="s")
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",
@@ -274,6 +324,7 @@ async def test_linkedin_callback_refresh_cookie_is_httponly(client):
 
     from app.main import app
     app.dependency_overrides[get_linkedin_callback_use_case] = lambda: fake
+    _set_linkedin_state_cookie(client, state="s")
 
     response = await client.post(
         "/api/v1/auth/linkedin/callback",

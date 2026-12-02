@@ -101,6 +101,17 @@ def _default_linkedin_redirect_uri() -> str:
 
 
 _FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3001")
+
+
+def _default_linkedin_allowed_redirect_uris() -> str:
+  frontend_callback = f"{_FRONTEND_ORIGIN.rstrip('/')}/auth/linkedin/callback"
+  allowed_uris = [_default_linkedin_redirect_uri(), frontend_callback]
+  frontend_alias = _with_localhost_alias(_FRONTEND_ORIGIN)
+  if frontend_alias:
+    allowed_uris.append(f"{frontend_alias.rstrip('/')}/auth/linkedin/callback")
+  return ",".join(allowed_uris)
+
+
 class Settings:
   APP_ENV: str = _parse_app_env(os.getenv("APP_ENV", os.getenv("ENVIRONMENT")))
   SECRET_KEY = os.getenv("SECRET_KEY", "secret")
@@ -151,6 +162,14 @@ class Settings:
   LINKEDIN_REDIRECT_URI: str = os.getenv(
       "LINKEDIN_REDIRECT_URI",
       _default_linkedin_redirect_uri(),
+  )
+  LINKEDIN_ALLOWED_REDIRECT_URIS: tuple[str, ...] = tuple(
+      uri.strip()
+      for uri in os.getenv(
+          "LINKEDIN_ALLOWED_REDIRECT_URIS",
+          _default_linkedin_allowed_redirect_uris(),
+      ).split(",")
+      if uri.strip()
   )
 
   # LinkedIn scraper proxies — comma-separated list, e.g. "http://user:pass@host:port,http://..."

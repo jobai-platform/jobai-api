@@ -14,7 +14,7 @@ from app.application.users.ports import PasswordHasher, UserRepository
 from app.domain.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.domain.users.candidate_profile import CandidateProfile
 from app.domain.users.entities import Candidate, CandidateRole
-from app.domain.users.value_objects import Email, HashedPassword
+from app.domain.users.value_objects import Email, HashedPassword, validate_password_strength
 
 
 class CandidateService:
@@ -70,11 +70,11 @@ class CandidateService:
     ) -> Candidate:
         email_vo = self._to_email_vo(email)
 
-        if password is not None and len(password) < 8:
-            raise BadRequestError(
-                code="invalid_user_input",
-                details="Password must be at least 8 characters",
-            )
+        if password is not None:
+            try:
+                validate_password_strength(password)
+            except ValueError as exc:
+                raise BadRequestError(code="invalid_user_input", details=str(exc)) from exc
 
         existing_user = await self.repo.get_by_email(email_vo)
         if existing_user:

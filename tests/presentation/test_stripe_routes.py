@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.application.billing.dto import CheckoutSessionResult
+from app.core.config import settings
 from app.domain.billing.enums import Plan, SubscriptionStatus
 from app.infrastructure.persistence.models.billing_profile import BillingProfileModel
 from app.infrastructure.persistence.models.subscription import SubscriptionModel
@@ -85,13 +86,66 @@ async def test_checkout_session_route(client, create_user_in_db):
     app_module.app.dependency_overrides[get_create_checkout_session_use_case] = lambda: fake_uc
     app_module.app.dependency_overrides[get_current_user_id] = lambda: user.id
 
-    payload = {"plan": "pro", "success_url": "https://ok", "cancel_url": "https://nok"}
+    payload = {
+        "plan": "pro",
+        "success_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/success",
+        "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
+    }
 
     resp = await client.post("/api/v1/stripe/checkout-session", json=payload)
 
     assert resp.status_code == 202
     body = resp.json()
     assert body["checkout_url"].rstrip("/") == fake_uc.url.rstrip("/")
+
+
+@pytest.mark.asyncio
+async def test_checkout_session_rejects_external_return_url(client, create_user_in_db):
+    user = await create_user_in_db(email="external-url@test.com")
+
+    from app import main as app_module
+    from app.core.dependency import get_create_checkout_session_use_case
+    from app.presentation.security.deps import get_current_user_id
+
+    app_module.app.dependency_overrides[get_create_checkout_session_use_case] = lambda: FakeCreateCheckoutUseCase()
+    app_module.app.dependency_overrides[get_current_user_id] = lambda: user.id
+
+    response = await client.post(
+        "/api/v1/stripe/checkout-session",
+        json={
+            "plan": "pro",
+            "success_url": "https://evil.example/success",
+            "cancel_url": f"{settings.FRONTEND_ORIGIN.rstrip('/')}/billing/cancel",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_checkout_session_rejects_http_return_url_in_production(client, create_user_in_db, monkeypatch):
+    user = await create_user_in_db(email="production-url@test.com")
+
+    from app import main as app_module
+    from app.core.config import settings
+    from app.core.dependency import get_create_checkout_session_use_case
+    from app.presentation.security.deps import get_current_user_id
+
+    app_module.app.dependency_overrides[get_create_checkout_session_use_case] = lambda: FakeCreateCheckoutUseCase()
+    app_module.app.dependency_overrides[get_current_user_id] = lambda: user.id
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "CORS_ALLOW_ORIGINS", ["https://app.jobai.test"])
+
+    response = await client.post(
+        "/api/v1/stripe/checkout-session",
+        json={
+            "plan": "pro",
+            "success_url": "http://app.jobai.test/billing/success",
+            "cancel_url": "https://app.jobai.test/billing/cancel",
+        },
+    )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

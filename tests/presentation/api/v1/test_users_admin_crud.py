@@ -2,53 +2,51 @@ import uuid
 
 import pytest
 
-# @pytest.mark.asyncio
-# async def test_admin_create_user_returns_401_without_token(client):
-#     response = await client.post(
-#         "/api/v1/users",
-#         json={
-#             "email": "user@fakemail.com",
-#             "password": "securepassword",
-#         }
-#     )
-#     assert response.status_code == 401
-#     assert response.json()["code"] == "invalid_authentication"
+
+@pytest.mark.asyncio
+async def test_admin_create_user_returns_401_without_token(client):
+    response = await client.post(
+        "/api/v1/users",
+        json={
+            "email": "user@fakemail.com",
+            "password": "Securepassword1!",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["code"] == "invalid_authentication"
 
 
-# @pytest.mark.asyncio
-# async def test_admin_create_user_returns_403_for_non_admin(client, create_user_in_db, jwt_service):
-#     user = await create_user_in_db(
-#         email="user@fakemail.com",
-#         password="securepassword",
-#         role="user"
-#     )
-#     token = jwt_service.create_access_token(
-#         subject=str(user.id),
-#         extra={"role": user.role, "email": user.email}
-#     )
-#
-#     response = await client.post(
-#         "/api/v1/users",
-#         headers={"Authorization": f"Bearer {token}"},
-#         json={
-#             "email": "user1@fakemail.com",
-#             "password": "securepassword",
-#         }
-#     )
-#     assert response.status_code == 403
-#     assert response.json()["code"] == "insufficient_permissions"
+@pytest.mark.asyncio
+async def test_admin_create_user_returns_403_for_non_admin(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(
+        email="user@fakemail.com",
+        password="securepassword",
+        role="user",
+    )
+    token = jwt_service.create_access_token(
+        subject=str(user.id),
+        extra={"role": user.role, "email": user.email},
+    )
+
+    response = await client.post(
+        "/api/v1/users",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "email": "user1@fakemail.com",
+            "password": "Securepassword1!",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_permissions"
 
 
 @pytest.mark.asyncio
 async def test_admin_create_user_returns_201(client, create_user_in_db, jwt_service, freemium_price_in_db):
-    admin_user = await create_user_in_db(
-        email="admin@fakemail.com",
-        password="securepassword",
-        role="admin"
-    )
+    admin_user = await create_user_in_db(email="admin@fakemail.com", password="securepassword", role="admin")
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
 
     response = await client.post(
@@ -56,12 +54,11 @@ async def test_admin_create_user_returns_201(client, create_user_in_db, jwt_serv
         headers={"Authorization": f"Bearer {token}"},
         json={
             "email": "newuser@fakemail.com",
-            "password": "securepassword",
+            "password": "Securepassword1!",
             "role": "user",
             "is_active": True,
         },
     )
-
     assert response.status_code == 201
     data = response.json()
     assert data["email"] == "newuser@fakemail.com"
@@ -83,8 +80,7 @@ async def test_admin_create_user_returns_409_if_email_exists(client, create_user
         role="user",
     )
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
 
     response = await client.post(
@@ -92,8 +88,8 @@ async def test_admin_create_user_returns_409_if_email_exists(client, create_user
         headers={"Authorization": f"Bearer {token}"},
         json={
             "email": "USER@fakemail.com",  # Testing case insensitivity
-            "password": "securepassword",
-        }
+            "password": "Securepassword1!",
+        },
     )
     assert response.status_code == 409
     assert response.json()["code"] == "user_already_exists"
@@ -125,7 +121,7 @@ async def test_admin_create_user_returns_409_if_username_exists(
         json={
             "email": "new-email@fakemail.com",
             "username": "john.doe",
-            "password": "securepassword",
+            "password": "Securepassword1!",
         },
     )
 
@@ -141,14 +137,13 @@ async def test_admin_update_user_returns_404_for_nonexistent_user(client, create
         role="admin",
     )
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
 
     response = await client.patch(
         f"/api/v1/users/{uuid.uuid4()}",
         headers={"Authorization": f"Bearer {token}"},
-        json={"first_name": "UpdatedName"}
+        json={"first_name": "UpdatedName"},
     )
     assert response.status_code == 404
     assert response.json()["code"] == "user_not_found"
@@ -163,8 +158,7 @@ async def test_admin_update_user_returns_200(client, create_user_in_db, jwt_serv
     )
     target = await create_user_in_db(email="target@fakemail.com", password="secret", role="user")
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
 
     user_to_update = await client.patch(
@@ -188,8 +182,7 @@ async def test_admin_delete_user_returns_204(client, create_user_in_db, jwt_serv
     )
     target = await create_user_in_db(email="target@fakemail.com", password="secret", role="user")
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
 
     response = await client.delete(
@@ -215,8 +208,7 @@ async def test_admin_delete_user_returns_404_for_nonexistent_user(client, create
         role="admin",
     )
     token = jwt_service.create_access_token(
-        subject=str(admin_user.id),
-        extra={"role": admin_user.role, "email": admin_user.email}
+        subject=str(admin_user.id), extra={"role": admin_user.role, "email": admin_user.email}
     )
     response = await client.delete(
         f"/api/v1/users/{uuid.uuid4()}",

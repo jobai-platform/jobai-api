@@ -195,3 +195,5 @@ pytest -q
 
 ## 💬 Contact
 Pour toute question : ouvrir une issue.
+
+Les workflows GitHub Actions valident automatiquement les pull requests vers `develop`.

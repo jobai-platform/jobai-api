@@ -2,11 +2,11 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 
 from app.application.users.candidate_profile_use_cases import UpsertProfileCommand
-from app.application.users.cv_use_cases import UploadCVCommand
+from app.application.users.cv_use_cases import MAX_CV_SIZE_BYTES, UploadCVCommand
 from app.core.dependency import (
     DeleteCVDep,
     DownloadCVDep,
@@ -22,6 +22,11 @@ from app.presentation.api.v1.schemas.candidate_profile import (
     UpsertCandidateProfileRequest,
 )
 from app.presentation.security.deps import get_current_user_id
+from app.presentation.upload_limits import (
+    UploadTooLargeError,
+    read_upload_limited,
+    reject_oversized_request,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/candidates", tags=["Candidate Profile"])
@@ -103,10 +108,18 @@ async def upsert_my_profile(
 )
 async def upload_cv(
     file: UploadFile,
+    request: Request,
     current_user_id: CurrentUserIdDep,
     use_case: UploadCVDep,
 ) -> CVUploadResponse:
-    data = await file.read()
+    try:
+        reject_oversized_request(request.headers.get("content-length"), MAX_CV_SIZE_BYTES)
+        data = await read_upload_limited(file, MAX_CV_SIZE_BYTES)
+    except UploadTooLargeError:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="file_too_large",
+        ) from None
     try:
         result = await use_case.execute(UploadCVCommand(
             user_id=current_user_id,

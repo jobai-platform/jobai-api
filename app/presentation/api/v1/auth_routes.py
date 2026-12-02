@@ -244,7 +244,7 @@ async def linkedin_auth_url(
     status_code=status.HTTP_200_OK,
     summary="LinkedIn OAuth redirect — returns code as JSON (dev helper)",
     description=(
-        "LinkedIn redirects here after authorization. Returns the code and redirect_uri as JSON "
+        "LinkedIn redirects here after authorization. Returns the code, state and redirect_uri as JSON "
         "for easy copy-paste in Postman."
     ),
 )
@@ -253,6 +253,7 @@ async def linkedin_callback_get(code: str, state: str = "") -> LinkedInCodeRespo
     return LinkedInCodeResponse(
         code=code,
         redirect_uri=settings.LINKEDIN_REDIRECT_URI,
+        state=state,
     )
 
 

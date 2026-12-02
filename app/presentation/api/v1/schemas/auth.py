@@ -94,3 +94,4 @@ class LinkedInCallbackResponse(BaseModel):
 class LinkedInCodeResponse(BaseModel):
     code: str
     redirect_uri: str
+    state: str

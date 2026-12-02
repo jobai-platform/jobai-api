@@ -10,6 +10,11 @@ def test_validate_linkedin_redirect_uri_accepts_configured_uri() -> None:
     assert validate_linkedin_redirect_uri(uri, (uri,)) == uri
 
 
+def test_validate_linkedin_redirect_uri_rejects_malformed_uri() -> None:
+    with pytest.raises(BadRequestError, match="invalid_redirect_uri"):
+        validate_linkedin_redirect_uri("https://[", ("https://api.preview.test/callback",))
+
+
 @pytest.mark.parametrize(
     "uri",
     [

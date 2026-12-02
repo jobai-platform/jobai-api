@@ -90,6 +90,7 @@ async def test_linkedin_callback_get_uses_public_api_base_url(monkeypatch, clien
 
     assert response.status_code == 200
     assert response.json()["redirect_uri"] == "https://api.preview.test/api/v1/auth/linkedin/callback"
+    assert response.json()["state"] == "csrf-token-xyz"
 
 
 # ---------------------------------------------------------------------------

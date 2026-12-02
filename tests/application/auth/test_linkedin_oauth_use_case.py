@@ -8,7 +8,7 @@ import pytest
 from unittest.mock import AsyncMock
 
 from app.application.auth.linkedin_oauth_use_case import LinkedInOAuthUseCase
-from app.domain.common.exceptions import ConflictError, UnauthorizedError
+from app.domain.common.exceptions import BadRequestError, ConflictError, UnauthorizedError
 from app.domain.users.entities import Candidate
 from app.domain.users.value_objects import Email, LinkedInProfile
 from tests.fakes.auth.fake_oauth_gateway import FakeOAuthGateway
@@ -77,6 +77,28 @@ async def test_link_to_existing_user_attaches_linkedin_id():
     assert updated.avatar_url == "https://new-avatar.jpg"
     assert updated.hashed_password == "hashed-secret"
     assert await repo.count() == 1
+
+
+@pytest.mark.asyncio
+async def test_link_to_existing_user_rejects_unconfigured_redirect_uri():
+    repo = InMemoryUserRepository()
+    existing = await repo.create(Candidate(id=uuid4(), email=Email.from_raw("alice@example.com")))
+    gateway = FakeOAuthGateway(profile=_make_profile())
+    use_case = LinkedInOAuthUseCase(
+        oauth_gateway=gateway,
+        user_repo=repo,
+        allowed_redirect_uris=("https://api.jobai.io/api/v1/auth/linkedin/callback",),
+    )
+
+    with pytest.raises(BadRequestError) as exc_info:
+        await use_case.link_to_existing_user(
+            current_user_id=existing.id,
+            code="code",
+            redirect_uri="https://attacker.example/callback",
+        )
+
+    assert exc_info.value.code == "invalid_redirect_uri"
+    assert gateway.exchange_calls == []
 
 
 @pytest.mark.asyncio

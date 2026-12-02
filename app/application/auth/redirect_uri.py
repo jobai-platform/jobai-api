@@ -7,7 +7,13 @@ from app.domain.common.exceptions import BadRequestError
 def validate_linkedin_redirect_uri(redirect_uri: str, allowed_redirect_uris: Iterable[str]) -> str:
     """Accept only an explicitly configured HTTPS/HTTP OAuth redirect URI."""
     candidate = redirect_uri.strip()
-    parsed = urlsplit(candidate)
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError as exc:
+        raise BadRequestError(
+            code="invalid_redirect_uri",
+            details="The LinkedIn redirect URI is not allowed for this environment.",
+        ) from exc
     if (
         parsed.scheme not in {"http", "https"}
         or not parsed.netloc

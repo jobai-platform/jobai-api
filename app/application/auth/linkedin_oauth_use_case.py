@@ -49,6 +49,8 @@ class LinkedInOAuthUseCase:
           NotFoundError      — if current_user_id doesn't exist
           ConflictError      — if the linkedin_id is already attached to a different account
         """
+        if self._allowed_redirect_uris is not None:
+            redirect_uri = validate_linkedin_redirect_uri(redirect_uri, self._allowed_redirect_uris)
         logger.info("LinkedInOAuth.link_to_existing_user: starting code exchange")
         try:
             profile: LinkedInProfile = await self._gateway.exchange_code(code, redirect_uri)

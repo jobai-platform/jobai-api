@@ -75,6 +75,14 @@ class VectorStorePort(ABC):
     async def delete_job(self, job_posting_id: UUID) -> None: ...
 
 
+class JobPostingIndexAuthorizer(ABC):
+    """Port for authorizing the actor that triggers JobPosting indexing."""
+
+    @abstractmethod
+    async def authorize(self, actor_id: UUID, job_posting_id: UUID) -> None:
+        raise NotImplementedError()
+
+
 class AIAnalysisPipelinePort(ABC):
     """Runs the full matching pipeline for a candidate/job pair.
 

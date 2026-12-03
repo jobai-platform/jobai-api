@@ -19,7 +19,7 @@ from app.presentation.api.v1.schemas.ai_analysis import (
     IndexJobPostingRequest,
     JobMatchResponse,
 )
-from app.presentation.security.deps import get_current_user_id
+from app.presentation.security.deps import get_current_user_id, require_admin_role
 
 router = APIRouter(tags=["AI Analysis"])
 
@@ -125,6 +125,7 @@ async def index_candidate_profile(
     "/job-postings/{job_posting_id}/index",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Index a job posting for matching",
+    dependencies=[Depends(require_admin_role)],
 )
 async def index_job_posting(
     job_posting_id: UUID,
@@ -136,6 +137,7 @@ async def index_job_posting(
         IndexJobPostingCommand(
             job_posting_id=job_posting_id,
             description=body.description,
-        )
+        ),
+        current_user_id=current_user_id,
     )
     return {"message": "indexing started"}

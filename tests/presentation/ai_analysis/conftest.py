@@ -20,16 +20,19 @@ from app.core.dependency import (
     get_get_candidate_job_matches_use_case,
     get_index_candidate_profile_use_case,
     get_index_job_posting_use_case,
+    get_job_posting_repository,
 )
 from app.domain.users.candidate_profile import CandidateProfile
 from app.infrastructure.config.database import get_async_session
 from app.infrastructure.security.jwt_service import JWTService
 from app.main import app
 from tests.fakes.ai_analysis.fake_embedding_port import FakeEmbeddingPort
+from tests.fakes.ai_analysis.fake_job_posting_index_authorizer import FakeJobPostingIndexAuthorizer
 from tests.fakes.ai_analysis.fake_pipeline_port import FakeAIPipelinePort
 from tests.fakes.ai_analysis.fake_vector_store import FakeVectorStore
 from tests.fakes.ai_analysis.in_memory_ai_analysis_repo import InMemoryAIAnalysisRepository
 from tests.fakes.billing.fake_billing_gateway import FakeBillingGateway
+from tests.fakes.job_search.in_memory_job_posting_repo import InMemoryJobPostingRepository
 from tests.fakes.users.in_memory_candidate_profile_repo import InMemoryCandidateProfileRepository
 
 
@@ -54,6 +57,16 @@ def fake_embedding() -> FakeEmbeddingPort:
 
 
 @pytest.fixture()
+def fake_job_posting_repo() -> InMemoryJobPostingRepository:
+    return InMemoryJobPostingRepository()
+
+
+@pytest.fixture()
+def fake_job_posting_index_authorizer() -> FakeJobPostingIndexAuthorizer:
+    return FakeJobPostingIndexAuthorizer()
+
+
+@pytest.fixture()
 def fake_profile_repo() -> InMemoryCandidateProfileRepository:
     return InMemoryCandidateProfileRepository()
 
@@ -66,6 +79,8 @@ async def ai_client(
     fake_vector_store: FakeVectorStore,
     fake_embedding: FakeEmbeddingPort,
     fake_profile_repo: InMemoryCandidateProfileRepository,
+    fake_job_posting_repo: InMemoryJobPostingRepository,
+    fake_job_posting_index_authorizer: FakeJobPostingIndexAuthorizer,
 ) -> AsyncGenerator[AsyncClient, None]:
     async def _override_get_async_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
@@ -83,9 +98,12 @@ async def ai_client(
         vector_store=fake_vector_store,
     )
     app.dependency_overrides[get_index_job_posting_use_case] = lambda: IndexJobPostingUseCase(
+        job_posting_repo=fake_job_posting_repo,
+        authorizer=fake_job_posting_index_authorizer,
         embedding=fake_embedding,
         vector_store=fake_vector_store,
     )
+    app.dependency_overrides[get_job_posting_repository] = lambda: fake_job_posting_repo
     app.dependency_overrides[get_get_candidate_job_matches_use_case] = lambda: GetCandidateJobMatchesUseCase(
         vector_store=fake_vector_store,
     )

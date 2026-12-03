@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.ai_analysis.ports import (
     AIAnalysisPipelinePort,
     AIAnalysisRepository,
+    JobPostingIndexAuthorizer,
     VectorStorePort,
 )
 from app.application.ai_analysis.use_cases import (
@@ -48,7 +49,13 @@ from app.application.billing.use_cases import (
     HandleStripeWebhookUseCase,
     SyncStripePricesUseCase,
 )
+from app.application.job_search.application_use_cases import (
+    CreateApplicationUseCase,
+    GetApplicationUseCase,
+    ListCandidateApplicationsUseCase,
+)
 from app.application.job_search.ports import (
+    ApplicationRepository,
     JobPostingRepository,
     JobScraperGateway,
     SearchAgentRepository,
@@ -74,11 +81,15 @@ from app.core.config import settings
 from app.domain.ai_analysis.ports import EmbeddingPort, LLMGatewayPort
 from app.domain.ai_analysis.services.model_router import ModelRouter
 from app.domain.ai_analysis.value_objects import ProviderConfig
+from app.infrastructure.ai.job_posting_index_authorizer import AdminJobPostingIndexAuthorizer
 from app.infrastructure.billing.stripe_gateway import StripeGateway
 from app.infrastructure.config.database import get_async_session
 from app.infrastructure.email.resend_gateway import ResendEmailSender
 from app.infrastructure.persistence.repositories.ai_analysis_sqlalchemy import (
     SQLAlchemyAIAnalysisRepository,
+)
+from app.infrastructure.persistence.repositories.application_sqlalchemy import (
+    ApplicationSQLAlchemyRepository,
 )
 from app.infrastructure.persistence.repositories.billing_price_sqlalchemy import (
     BillingPriceSQLAlchemyRepository,
@@ -393,6 +404,32 @@ def get_job_posting_repository(session: DbSession) -> JobPostingRepository:
     return JobPostingSQLAlchemyRepository(session=session)
 
 
+def get_application_repository(session: DbSession) -> ApplicationRepository:
+    return ApplicationSQLAlchemyRepository(session=session)
+
+
+def get_create_application_use_case(
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
+    application_repository: Annotated[ApplicationRepository, Depends(get_application_repository)],
+) -> CreateApplicationUseCase:
+    return CreateApplicationUseCase(
+        job_posting_repo=job_posting_repository,
+        application_repo=application_repository,
+    )
+
+
+def get_get_application_use_case(
+    application_repository: Annotated[ApplicationRepository, Depends(get_application_repository)],
+) -> GetApplicationUseCase:
+    return GetApplicationUseCase(application_repository)
+
+
+def get_list_candidate_applications_use_case(
+    application_repository: Annotated[ApplicationRepository, Depends(get_application_repository)],
+) -> ListCandidateApplicationsUseCase:
+    return ListCandidateApplicationsUseCase(application_repository)
+
+
 def get_search_jobs_use_case(
     scraper: Annotated[JobScraperGateway, Depends(get_job_scraper_gateway)],
     job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
@@ -561,6 +598,12 @@ def get_vector_store(session: DbSession) -> VectorStorePort:
     return TimescaleVectorStoreAdapter(session=session)
 
 
+def get_job_posting_index_authorizer(
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+) -> JobPostingIndexAuthorizer:
+    return AdminJobPostingIndexAuthorizer(user_repository)
+
+
 def get_embedding_port() -> EmbeddingPort:
     from app.infrastructure.ai.ollama_embedding_adapter import OllamaEmbeddingAdapter
 
@@ -613,10 +656,17 @@ def get_index_candidate_profile_use_case(
 
 
 def get_index_job_posting_use_case(
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
+    authorizer: Annotated[JobPostingIndexAuthorizer, Depends(get_job_posting_index_authorizer)],
     embedding: Annotated[EmbeddingPort, Depends(get_embedding_port)],
     vector_store: Annotated[VectorStorePort, Depends(get_vector_store)],
 ) -> IndexJobPostingUseCase:
-    return IndexJobPostingUseCase(embedding=embedding, vector_store=vector_store)
+    return IndexJobPostingUseCase(
+        job_posting_repo=job_posting_repository,
+        authorizer=authorizer,
+        embedding=embedding,
+        vector_store=vector_store,
+    )
 
 
 def get_get_candidate_job_matches_use_case(
@@ -663,6 +713,15 @@ AssignFreemiumDep = Annotated[
     Depends(get_assign_freemium_on_signup_use_case),
 ]
 SearchJobsDep = Annotated[SearchJobsUseCase, Depends(get_search_jobs_use_case)]
+CreateApplicationDep = Annotated[
+    CreateApplicationUseCase,
+    Depends(get_create_application_use_case),
+]
+GetApplicationDep = Annotated[GetApplicationUseCase, Depends(get_get_application_use_case)]
+ListCandidateApplicationsDep = Annotated[
+    ListCandidateApplicationsUseCase,
+    Depends(get_list_candidate_applications_use_case),
+]
 CreateSearchAgentDep = Annotated[
     CreateSearchAgentUseCase,
     Depends(get_create_search_agent_use_case),

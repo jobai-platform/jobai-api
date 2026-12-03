@@ -3,6 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from app.domain.job_search.application import Application
 from app.domain.job_search.entities import JobPosting
 from app.domain.job_search.search_agent import SearchAgent
 from app.domain.job_search.value_objects import JobSearchQuery, ScrapedJob
@@ -112,6 +113,30 @@ class JobPostingRepository(ABC):
         :param candidate_id: Candidate user ID.
         :return: Number of new job postings.
         """
+        raise NotImplementedError()
+
+
+class ApplicationRepository(ABC):
+    """Port for Candidate Applications persisted against JobPostings."""
+
+    @abstractmethod
+    async def create(self, application: Application) -> Application:
+        raise NotImplementedError()
+
+    @abstractmethod
+    async def get_by_id(self, application_id: UUID) -> Application | None:
+        raise NotImplementedError()
+
+    @abstractmethod
+    async def get_by_candidate_and_job(
+        self,
+        candidate_id: UUID,
+        job_posting_id: UUID,
+    ) -> Application | None:
+        raise NotImplementedError()
+
+    @abstractmethod
+    async def list_by_candidate(self, candidate_id: UUID) -> list[Application]:
         raise NotImplementedError()
 
 

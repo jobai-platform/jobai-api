@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.domain.job_search.application import Application, ApplicationStatus
+
 
 class JobSearchRequest(BaseModel):
     """Request schema for job search."""
@@ -43,6 +45,31 @@ class JobSearchResponse(BaseModel):
     location: str
     source: str
     has_results: bool
+
+
+class CreateApplicationRequest(BaseModel):
+    job_posting_id: UUID
+    cover_letter: str | None = Field(default=None, max_length=10000)
+
+
+class ApplicationResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    job_posting_id: UUID
+    status: ApplicationStatus
+    cover_letter: str | None = None
+    created_at: datetime | None = None
+
+    @classmethod
+    def from_domain(cls, application: Application) -> "ApplicationResponse":
+        return cls(
+            id=application.id,
+            candidate_id=application.candidate_id,
+            job_posting_id=application.job_posting_id,
+            status=application.status,
+            cover_letter=application.cover_letter,
+            created_at=application.created_at,
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 
+from app.infrastructure.persistence.models.application import ApplicationModel
 from app.infrastructure.persistence.models.billing_price import BillingPriceModel
 from app.infrastructure.persistence.models.billing_profile import BillingProfileModel
 from app.infrastructure.persistence.models.job_posting import JobPostingModel
@@ -8,6 +9,7 @@ from app.infrastructure.persistence.models.subscription import SubscriptionModel
 from app.infrastructure.persistence.models.user import UserModel
 
 __all__ = [
+    "ApplicationModel",
     "BillingPriceModel",
     "BillingProfileModel",
     "JobPostingModel",

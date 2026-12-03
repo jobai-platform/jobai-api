@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 from app.application.ai_analysis.ports import (
     AIAnalysisPipelinePort,
     AIAnalysisRepository,
+    JobPostingIndexAuthorizer,
     SimilarityResult,
     VectorStorePort,
 )
+from app.application.job_search.ports import JobPostingRepository
 from app.application.users.candidate_profile_ports import CandidateProfileRepository
 from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
@@ -258,20 +260,41 @@ class IndexJobPostingUseCase:
 
     def __init__(
         self,
+        job_posting_repo: JobPostingRepository,
+        authorizer: JobPostingIndexAuthorizer,
         embedding: EmbeddingPort,
         vector_store: VectorStorePort,
     ) -> None:
+        self._job_posting_repo = job_posting_repo
+        self._authorizer = authorizer
         self._embedding = embedding
         self._vector_store = vector_store
 
-    async def execute(self, command: IndexJobPostingCommand) -> None:
+    async def execute(self, command: IndexJobPostingCommand, *, current_user_id: UUID) -> None:
         if not command.description or not command.description.strip():
             raise BadRequestError(
                 code="empty_job_description",
                 details="description cannot be empty",
             )
+        await self._authorizer.authorize(current_user_id, command.job_posting_id)
+        job_posting = await self._job_posting_repo.get_by_id(command.job_posting_id)
+        if job_posting is None:
+            raise NotFoundError(
+                code="job_posting_not_found",
+                details=f"JobPosting {command.job_posting_id} not found.",
+            )
+        if command.description.strip() != job_posting.description.strip():
+            raise BadRequestError(
+                code="job_posting_description_mismatch",
+                details="The submitted description does not match the persisted JobPosting.",
+            )
         vector = await self._embedding.generate_embedding(command.description)
-        await self._vector_store.upsert_job(command.job_posting_id, vector, command.metadata)
+        metadata = {
+            **command.metadata,
+            "job_posting_id": str(job_posting.id),
+            "source": job_posting.source,
+        }
+        await self._vector_store.upsert_job(command.job_posting_id, vector, metadata)
 
 
 class GetCandidateJobMatchesUseCase:

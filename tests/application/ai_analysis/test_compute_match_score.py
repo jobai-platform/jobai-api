@@ -7,6 +7,7 @@ from app.application.ai_analysis.use_cases import ComputeMatchScoreCommand, Comp
 from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
 from app.domain.ai_analysis.value_objects import MatchScore
+from app.domain.common.exceptions import ForbiddenError
 from tests.fakes.ai_analysis.fake_pipeline_port import FakeAIPipelinePort
 from tests.fakes.ai_analysis.in_memory_ai_analysis_repo import InMemoryAIAnalysisRepository
 
@@ -49,7 +50,8 @@ async def test_returns_cached_analysis_when_completed():
 
     use_case = ComputeMatchScoreUseCase(repo=repo, pipeline=pipeline)
     result = await use_case.execute(
-        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id)
+        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+        current_user_id=candidate_id,
     )
 
     assert result.id == cached.id
@@ -67,7 +69,8 @@ async def test_returns_in_progress_analysis_without_running_pipeline():
 
     use_case = ComputeMatchScoreUseCase(repo=repo, pipeline=pipeline)
     result = await use_case.execute(
-        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id)
+        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+        current_user_id=candidate_id,
     )
 
     assert result.status == AnalysisStatus.PROCESSING
@@ -84,7 +87,8 @@ async def test_returns_pending_analysis_without_running_pipeline():
 
     use_case = ComputeMatchScoreUseCase(repo=repo, pipeline=pipeline)
     result = await use_case.execute(
-        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id)
+        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+        current_user_id=candidate_id,
     )
 
     assert result.status == AnalysisStatus.PENDING
@@ -103,7 +107,8 @@ async def test_creates_new_analysis_and_runs_pipeline_when_no_existing():
             candidate_id=candidate_id,
             job_posting_id=job_id,
             tier=AnalysisQualityTier.BALANCED,
-        )
+        ),
+        current_user_id=candidate_id,
     )
 
     assert result.status == AnalysisStatus.COMPLETED
@@ -125,7 +130,8 @@ async def test_resets_failed_analysis_and_reruns_pipeline():
 
     use_case = ComputeMatchScoreUseCase(repo=repo, pipeline=pipeline)
     result = await use_case.execute(
-        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id)
+        ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+        current_user_id=candidate_id,
     )
 
     assert result.status == AnalysisStatus.COMPLETED
@@ -146,7 +152,8 @@ async def test_marks_analysis_as_failed_when_pipeline_raises():
 
     with pytest.raises(RuntimeError, match="LLM unavailable"):
         await use_case.execute(
-            ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id)
+            ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+            current_user_id=candidate_id,
         )
 
     # The analysis should have been saved as FAILED
@@ -154,3 +161,16 @@ async def test_marks_analysis_as_failed_when_pipeline_raises():
     assert saved is not None
     assert saved.status == AnalysisStatus.FAILED
     assert "LLM unavailable" in (saved.failure_reason or "")
+
+
+@pytest.mark.asyncio
+async def test_rejects_compute_for_another_candidate():
+    candidate_id, job_id = uuid4(), uuid4()
+    with pytest.raises(ForbiddenError, match="candidate_access_forbidden"):
+        await ComputeMatchScoreUseCase(
+            repo=InMemoryAIAnalysisRepository(),
+            pipeline=FakeAIPipelinePort(),
+        ).execute(
+            ComputeMatchScoreCommand(candidate_id=candidate_id, job_posting_id=job_id),
+            current_user_id=uuid4(),
+        )

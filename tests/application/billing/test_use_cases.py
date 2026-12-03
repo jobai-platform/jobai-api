@@ -53,9 +53,7 @@ class FakeUserRepo:
     async def get_by_id(self, user_id):
         return self._user
 
-    async def update_stripe_customer_id(
-        self, user_id: UUID, stripe_customer_id: str | None
-    ) -> None:
+    async def update_stripe_customer_id(self, user_id: UUID, stripe_customer_id: str | None) -> None:
         self.updated_user_id = user_id
         self.updated_stripe_customer_id = stripe_customer_id
 
@@ -77,7 +75,7 @@ class FakeBillingGateway:
         self.events = events if events is not None else []
         self.create_customer_calls = 0
 
-    async def create_checkout_session(self, *, email, user_id, plan, success_url, cancel_url):
+    async def create_checkout_session(self, *, email, user_id, plan, success_url, cancel_url, idempotency_key=None):
         self.created_sessions.append(
             {
                 "email": email,
@@ -85,6 +83,7 @@ class FakeBillingGateway:
                 "plan": plan,
                 "success_url": success_url,
                 "cancel_url": cancel_url,
+                "idempotency_key": idempotency_key,
             }
         )
         return self.checkout_url
@@ -174,9 +173,7 @@ async def test_assign_freemium_does_not_create_stripe_customer_when_user_commit_
         user_repository=FakeUserRepo(user=SimpleNamespace(id=user_id, email="test@example.com")),
         billing_price_repository=FakeBillingPriceRepo(price=_make_freemium_price()),
         billing_gateway=gateway,
-        transaction_manager=FakeTransactionManager(
-            commit_error=RuntimeError("database unavailable")
-        ),
+        transaction_manager=FakeTransactionManager(commit_error=RuntimeError("database unavailable")),
     )
 
     with pytest.raises(RuntimeError, match="database unavailable"):
@@ -208,38 +205,116 @@ async def test_create_checkout_session_errors_and_success():
     fake_gateway = FakeBillingGateway()
     fake_user = SimpleNamespace(id=uuid.uuid4(), email="test@example.com")
     user_repo = FakeUserRepo(user=fake_user)
-    uc = CreateCheckoutSessionUseCase(user_repository=user_repo, billing_gateway=fake_gateway)
+    uc = CreateCheckoutSessionUseCase(
+        user_repository=user_repo,
+        billing_gateway=fake_gateway,
+        subscription_repository=FakeSubscriptionRepo(existing=Subscription.create_freemium(user_id=fake_user.id)),
+    )
 
     with pytest.raises(BadRequestError, match="freemium"):
-        await uc.execute(
-            user_id=fake_user.id, target_plan=Plan.FREEMIUM.value, success_url="a", cancel_url="b"
-        )
+        await uc.execute(user_id=fake_user.id, target_plan=Plan.FREEMIUM.value, success_url="a", cancel_url="b")
 
     # invalid plan
     with pytest.raises(BadRequestError, match="Invalid subscription plan"):
-        await uc.execute(
-            user_id=fake_user.id, target_plan="unknown", success_url="a", cancel_url="b"
-        )
+        await uc.execute(user_id=fake_user.id, target_plan="unknown", success_url="a", cancel_url="b")
 
     # user not found
     uc_no_user = CreateCheckoutSessionUseCase(
-        user_repository=FakeUserRepo(user=None), billing_gateway=fake_gateway
+        user_repository=FakeUserRepo(user=None),
+        billing_gateway=fake_gateway,
+        subscription_repository=FakeSubscriptionRepo(),
     )
     with pytest.raises(NotFoundError, match="user_not_found"):
-        await uc_no_user.execute(
-            user_id=uuid.uuid4(), target_plan=Plan.PRO.value, success_url="a", cancel_url="b"
-        )
+        await uc_no_user.execute(user_id=uuid.uuid4(), target_plan=Plan.PRO.value, success_url="a", cancel_url="b")
 
     # success
-    result = await uc.execute(
-        user_id=fake_user.id, target_plan=Plan.PRO.value, success_url="ok", cancel_url="nok"
+    subscription_repo = FakeSubscriptionRepo(existing=Subscription.create_freemium(user_id=fake_user.id))
+    uc = CreateCheckoutSessionUseCase(
+        user_repository=user_repo,
+        billing_gateway=fake_gateway,
+        subscription_repository=subscription_repo,
     )
+    result = await uc.execute(user_id=fake_user.id, target_plan=Plan.PRO.value, success_url="ok", cancel_url="nok")
     assert isinstance(result, CheckoutSessionResult)
     assert result.checkout_url == fake_gateway.checkout_url
-    assert (
-        fake_gateway.created_sessions
-        and fake_gateway.created_sessions[0]["email"] == fake_user.email
+    assert fake_gateway.created_sessions and fake_gateway.created_sessions[0]["email"] == fake_user.email
+
+
+@pytest.mark.asyncio
+async def test_create_checkout_session_requires_active_freemium_subscription():
+    user_id = uuid.uuid4()
+    fake_user = SimpleNamespace(id=user_id, email="candidate@example.com")
+    gateway = FakeBillingGateway()
+    repo = FakeSubscriptionRepo(existing=None)
+    uc = CreateCheckoutSessionUseCase(
+        user_repository=FakeUserRepo(user=fake_user),
+        billing_gateway=gateway,
+        subscription_repository=repo,
     )
+
+    with pytest.raises(BadRequestError, match="subscription_required"):
+        await uc.execute(
+            user_id=user_id,
+            target_plan=Plan.PRO.value,
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+    pending = Subscription.create_freemium(user_id=user_id)
+    pending.update_status(SubscriptionStatus.PENDING)
+    repo._existing = pending
+
+    with pytest.raises(BadRequestError, match="subscription_not_ready"):
+        await uc.execute(
+            user_id=user_id,
+            target_plan=Plan.PRO.value,
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_checkout_session_rejects_non_pro_paid_plan():
+    user_id = uuid.uuid4()
+    fake_user = SimpleNamespace(id=user_id, email="candidate@example.com")
+    gateway = FakeBillingGateway()
+    repo = FakeSubscriptionRepo(existing=Subscription.create_freemium(user_id=user_id))
+    uc = CreateCheckoutSessionUseCase(
+        user_repository=FakeUserRepo(user=fake_user),
+        billing_gateway=gateway,
+        subscription_repository=repo,
+    )
+
+    with pytest.raises(BadRequestError, match="pro_checkout_only"):
+        await uc.execute(
+            user_id=user_id,
+            target_plan=Plan.ENTERPRISE.value,
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_checkout_session_forwards_idempotency_key():
+    user_id = uuid.uuid4()
+    fake_user = SimpleNamespace(id=user_id, email="candidate@example.com")
+    repo = FakeSubscriptionRepo(existing=Subscription.create_freemium(user_id=user_id))
+    gateway = FakeBillingGateway()
+    uc = CreateCheckoutSessionUseCase(
+        user_repository=FakeUserRepo(user=fake_user),
+        billing_gateway=gateway,
+        subscription_repository=repo,
+    )
+
+    await uc.execute(
+        user_id=user_id,
+        target_plan=Plan.PRO.value,
+        success_url="https://app.test/success",
+        cancel_url="https://app.test/cancel",
+        idempotency_key="checkout-candidate-1",
+    )
+
+    assert gateway.created_sessions[0]["idempotency_key"] == "checkout-candidate-1"
 
 
 @pytest.mark.asyncio

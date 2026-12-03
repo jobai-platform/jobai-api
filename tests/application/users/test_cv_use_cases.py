@@ -1,5 +1,6 @@
-import pytest
 from uuid import uuid4
+
+import pytest
 
 from app.application.users.cv_use_cases import DeleteCVUseCase, UploadCVCommand, UploadCVUseCase
 from app.domain.common.exceptions import BadRequestError, NotFoundError
@@ -36,8 +37,10 @@ async def test_upload_cv_happy_path():
         data=_PDF,
     ))
 
-    assert result.key == f"cvs/{user_id}/cv.pdf"
-    assert result.url.endswith(f"cvs/{user_id}/cv.pdf")
+    assert result.key.startswith(f"cvs/{user_id}/")
+    assert result.key.endswith(".pdf")
+    assert "cv.pdf" not in result.key
+    assert result.url.endswith(result.key)
     assert result.size == len(_PDF)
     assert result.content_type == _PDF_MIME
     assert len(storage.uploads) == 1
@@ -111,10 +114,25 @@ async def test_upload_cv_accepts_docx():
         user_id=user_id,
         filename="cv.docx",
         content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        data=b"fake docx content",
+        data=b"PK\x03\x04fake docx content",
     ))
 
     assert result.content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@pytest.mark.asyncio
+async def test_upload_cv_rejects_mismatched_file_signature():
+    upload_uc, _, repo, _ = _make_use_cases()
+    user_id = uuid4()
+    await repo.save(CandidateProfile(user_id=user_id))
+
+    with pytest.raises(BadRequestError, match="invalid_file"):
+        await upload_uc.execute(UploadCVCommand(
+            user_id=user_id,
+            filename="resume.pdf",
+            content_type=_PDF_MIME,
+            data=b"not a pdf",
+        ))
 
 
 # ---------------------------------------------------------------------------

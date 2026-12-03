@@ -1,6 +1,37 @@
 from datetime import datetime
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, field_validator
+
+from app.core.config import settings
+
+
+def _origin(value: str) -> str:
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("Return URL must use HTTP(S) and include a valid hostname")
+    if parsed.username or parsed.password:
+        raise ValueError("Return URL must not include credentials")
+
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = f":{parsed.port}" if parsed.port is not None else ""
+    return f"{parsed.scheme.lower()}://{host}{port}"
+
+
+def _validate_checkout_return_url(value: str) -> str:
+    try:
+        origin = _origin(value)
+        configured_origins = {_origin(configured) for configured in settings.CORS_ALLOW_ORIGINS}
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Return URL must be a valid trusted frontend URL") from exc
+
+    if settings.APP_ENV == "production" and urlsplit(value).scheme.lower() != "https":
+        raise ValueError("Return URL must use HTTPS in production")
+    if origin not in configured_origins:
+        raise ValueError("Return URL origin is not a trusted frontend origin")
+    return value
 
 
 class BillingAddressRead(BaseModel):
@@ -38,6 +69,9 @@ class CreateCheckoutSessionRequest(BaseModel):
     plan: str
     success_url: str
     cancel_url: str
+
+    _validate_success_url = field_validator("success_url")(_validate_checkout_return_url)
+    _validate_cancel_url = field_validator("cancel_url")(_validate_checkout_return_url)
 
 
 class CreateCheckoutSessionResponse(BaseModel):

@@ -1,7 +1,8 @@
 import io
-import pytest
 from unittest.mock import AsyncMock
 from uuid import uuid4
+
+import pytest
 
 from app.application.storage.ports import UploadedFile
 from app.application.users.cv_use_cases import DeleteCVUseCase, UploadCVUseCase
@@ -77,6 +78,25 @@ async def test_upload_cv_returns_400_on_invalid_file(client, create_user_in_db, 
     app.dependency_overrides.pop(get_upload_cv_use_case, None)
 
     assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_upload_cv_returns_413_before_use_case_for_oversized_file(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(email="cv_too_large@test.com", password="secret")
+    token = jwt_service.create_access_token(subject=str(user.id), extra={"role": "user", "email": user.email})
+    fake_uc = AsyncMock(spec=UploadCVUseCase)
+    app.dependency_overrides[get_upload_cv_use_case] = lambda: fake_uc
+
+    response = await client.post(
+        "/api/v1/candidates/me/cv",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("cv.pdf", io.BytesIO(b"x" * (5 * 1024 * 1024 + 1)), _PDF_MIME)},
+    )
+
+    app.dependency_overrides.pop(get_upload_cv_use_case, None)
+
+    assert response.status_code == 413
+    fake_uc.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

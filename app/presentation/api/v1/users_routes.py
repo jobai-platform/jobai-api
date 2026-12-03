@@ -1,10 +1,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
-from app.application.users.avatar_use_cases import UploadAvatarCommand
+from app.application.users.avatar_use_cases import MAX_AVATAR_SIZE_BYTES, UploadAvatarCommand
 from app.core.dependency import (
     CreateCandidateWithFreemiumDep,
     UserServiceDep,
@@ -22,6 +22,11 @@ from app.presentation.api.v1.schemas.users import (
     UsersCountResponse,
 )
 from app.presentation.security.deps import get_current_user_id, require_admin_role
+from app.presentation.upload_limits import (
+    UploadTooLargeError,
+    read_upload_limited,
+    reject_oversized_request,
+)
 
 CurrentUserIdDep = Annotated[UserRead, Depends(get_current_user_id)]
 
@@ -113,10 +118,18 @@ async def get_me(
 )
 async def upload_my_avatar(
     file: UploadFile,
+    request: Request,
     current_user_id: Annotated[UUID, Depends(get_current_user_id)],
     service: UserServiceDep,
 ) -> AvatarUploadResponse:
-    data = await file.read()
+    try:
+        reject_oversized_request(request.headers.get("content-length"), MAX_AVATAR_SIZE_BYTES)
+        data = await read_upload_limited(file, MAX_AVATAR_SIZE_BYTES)
+    except UploadTooLargeError:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="file_too_large",
+        ) from None
     try:
         result = await service.upload_avatar(
             UploadAvatarCommand(
@@ -181,7 +194,7 @@ async def get_user_by_id(
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    # dependencies=[Depends(require_admin_role)],
+    dependencies=[Depends(require_admin_role)],
     summary="Create a new user",
     description="Create a new user in the system.",
     response_description="The created user",

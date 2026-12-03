@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from typing import List
 from uuid import UUID
 
 import stripe
@@ -22,9 +21,10 @@ class StripeGateway(BillingGateway):
     This allows you to switch environments (test ↔ production) solely
     via the .env file without modifying the code.
     """
+
     def __init__(self) -> None:
         stripe.api_key = settings.STRIPE_SECRET_KEY
-        self.webhook_secret =  settings.STRIPE_WEBHOOK_SECRET
+        self.webhook_secret = settings.STRIPE_WEBHOOK_SECRET
         self.plan_lookup_keys = {
             "pro": settings.STRIPE_PRO_PRICE_LOOKUP_KEY,
             "enterprise": settings.STRIPE_ENTERPRISE_PRICE_LOOKUP_KEY,
@@ -38,12 +38,14 @@ class StripeGateway(BillingGateway):
         plan: str,
         success_url: str,
         cancel_url: str,
+        idempotency_key: str | None = None,
     ) -> str:
         """
         Create a Stripe checkout session.
 
-        The prices as fetched from the Stripe API.
-        This guarantees that the correct price is always used based on the lookup key, and allows switching environments without code changes.
+        The prices are fetched from the Stripe API. This guarantees that the
+        correct price is used based on the lookup key and allows switching
+        environments without code changes.
         :param email: User email.
         :param user_id: User ID.
         :param plan: Target plan.
@@ -53,7 +55,8 @@ class StripeGateway(BillingGateway):
         """
         lookup_key = self.plan_lookup_keys.get(plan)
         if not lookup_key:
-            raise ValueError(f"Unsupported plan: '{plan}'. Supported plans: {list(self.plan_lookup_keys.keys())}")
+            supported_plans = list(self.plan_lookup_keys)
+            raise ValueError(f"Unsupported plan: '{plan}'. Supported plans: {supported_plans}")
 
         try:
             price_id = await self._resolve_price_id_by_lookup_key(lookup_key)
@@ -62,10 +65,12 @@ class StripeGateway(BillingGateway):
                 return stripe.checkout.Session.create(
                     mode="subscription",
                     customer_email=email,
-                    line_items=[{
-                        "price": price_id,
-                        "quantity": 1,
-                    }],
+                    line_items=[
+                        {
+                            "price": price_id,
+                            "quantity": 1,
+                        }
+                    ],
                     metadata={
                         "user_id": str(user_id),
                         "plan": plan,
@@ -78,6 +83,7 @@ class StripeGateway(BillingGateway):
                     },
                     success_url=success_url,
                     cancel_url=cancel_url,
+                    idempotency_key=idempotency_key,
                 )
 
             session = await asyncio.to_thread(_create_session)
@@ -92,12 +98,7 @@ class StripeGateway(BillingGateway):
 
         return session.url
 
-    async def create_customer(
-        self,
-        *,
-        email: str,
-        user_id: UUID
-    ) -> str:
+    async def create_customer(self, *, email: str, user_id: UUID) -> str:
         """
         Create a Stripe customer.
         :param email: User email.
@@ -105,19 +106,18 @@ class StripeGateway(BillingGateway):
         :return: Stripe customer ID.
         """
         try:
+
             def _create_customer():
                 return stripe.Customer.create(
                     email=email,
-                    metadata={
-                        "user_id": str(user_id)
-                    },
+                    metadata={"user_id": str(user_id)},
                 )
+
             customer = await asyncio.to_thread(_create_customer)
             return customer.id
         except stripe.StripeError as exc:
             logger.error("Stripe customer creation failed: %s", exc)
             raise RuntimeError(f"Failed to create Stripe customer: {exc}") from exc
-
 
     async def create_subscription(
         self,
@@ -136,19 +136,23 @@ class StripeGateway(BillingGateway):
         :return: Stripe subscription ID.
         """
         try:
+
             def _create_subscription():
                 return stripe.Subscription.create(
                     customer=customer_id,
-                    items=[{
-                        "price": stripe_price_id,
-                        "quantity": 1,
-                    }],
+                    items=[
+                        {
+                            "price": stripe_price_id,
+                            "quantity": 1,
+                        }
+                    ],
                     metadata={
                         "user_id": str(user_id),
                         "plan": plan.value,
                         "source": "jobai_signup",
-                    }
+                    },
                 )
+
             subscription = await asyncio.to_thread(_create_subscription)
             return subscription.id
         except stripe.StripeError as exc:
@@ -161,18 +165,20 @@ class StripeGateway(BillingGateway):
         :return: List of price dictionaries.
         """
         try:
+
             def _list_prices():
                 return stripe.Price.list(
                     active=True,
                     expand=["data.product"],
                     limit=20,
                 )
+
             response = await asyncio.to_thread(_list_prices)
         except stripe.StripeError as exc:
             logger.error("Stripe price listing failed: %s", exc)
             raise RuntimeError(f"Failed to list Stripe prices: {exc}") from exc
 
-        prices: List[dict] = []
+        prices: list[dict] = []
 
         for price in response.data:
             product = price.product
@@ -187,24 +193,21 @@ class StripeGateway(BillingGateway):
 
             stripe_product_id = product.id if hasattr(product, "id") else price.product
 
-            prices.append({
-                "stripe_price_id": price.id,
-                "stripe_product_id": stripe_product_id,
-                "plan": plan,
-                "currency": price.currency,
-                "amount": price.unit_amount or 0,
-                "interval": interval,
-                "active": price.active,
-            })
+            prices.append(
+                {
+                    "stripe_price_id": price.id,
+                    "stripe_product_id": stripe_product_id,
+                    "plan": plan,
+                    "currency": price.currency,
+                    "amount": price.unit_amount or 0,
+                    "interval": interval,
+                    "active": price.active,
+                }
+            )
 
         return prices
 
-
-    async def verify_and_construct_event(
-        self,
-        payload: bytes,
-        signature: str
-    ) -> dict:
+    async def verify_and_construct_event(self, payload: bytes, signature: str) -> dict:
         """
         Verify the Stripe webhook signature and construct the event.
         If invalid signature is found, raise an exception.
@@ -213,6 +216,7 @@ class StripeGateway(BillingGateway):
         :return: Constructed event dictionary.
         """
         try:
+
             def _construct_event():
                 return stripe.Webhook.construct_event(
                     payload=payload,
@@ -242,8 +246,7 @@ class StripeGateway(BillingGateway):
 
         if not prices.data:
             raise ValueError(
-                f"No active price found for lookup_key={lookup_key}. "
-                "Verify the Stripe Dashboard."
+                f"No active price found for lookup_key={lookup_key}. Verify the Stripe Dashboard."
             )
 
         price_id = prices.data[0].id

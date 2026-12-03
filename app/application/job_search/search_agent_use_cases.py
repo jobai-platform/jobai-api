@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
-from typing import Optional
+import logging
 from uuid import UUID, uuid4
-
-from app.application.job_search.dto import JobSearchResult
 
 from app.application.job_search.ports import SearchAgentRepository
 from app.application.job_search.use_cases import SearchJobsUseCase
@@ -35,6 +32,7 @@ class RunSearchAgentResult:
 @dataclass(frozen=True)
 class UpdateSearchAgentCommand:
     agent_id: UUID
+    candidate_id: UUID
     keywords: str | None = None
     location: str | None = None
     remote_only: bool | None = None
@@ -75,7 +73,7 @@ class GetSearchAgentUseCase:
     def __init__(self, repo: SearchAgentRepository) -> None:
         self._repo = repo
 
-    async def execute(self, candidate_id: UUID) -> Optional[SearchAgent]:
+    async def execute(self, candidate_id: UUID) -> SearchAgent | None:
         return await self._repo.get_by_candidate_id(candidate_id)
 
 
@@ -88,6 +86,11 @@ class UpdateSearchAgentUseCase:
     async def execute(self, command: UpdateSearchAgentCommand) -> SearchAgent:
         agent = await self._repo.get_by_id(command.agent_id)
         if not agent:
+            raise NotFoundError(
+                code="search_agent_not_found",
+                details=f"SearchAgent {command.agent_id} not found.",
+            )
+        if agent.candidate_id != command.candidate_id:
             raise NotFoundError(
                 code="search_agent_not_found",
                 details=f"SearchAgent {command.agent_id} not found.",
@@ -109,9 +112,9 @@ class DeleteSearchAgentUseCase:
     def __init__(self, repo: SearchAgentRepository) -> None:
         self._repo = repo
 
-    async def execute(self, agent_id: UUID) -> None:
+    async def execute(self, agent_id: UUID, candidate_id: UUID) -> None:
         agent = await self._repo.get_by_id(agent_id)
-        if not agent:
+        if not agent or agent.candidate_id != candidate_id:
             raise NotFoundError(
                 code="search_agent_not_found",
                 details=f"SearchAgent {agent_id} not found.",
@@ -130,9 +133,9 @@ class RunSearchAgentUseCase:
         self._agent_repo = agent_repo
         self._search_jobs_use_case = search_jobs_use_case
 
-    async def execute(self, agent_id: UUID) -> RunSearchAgentResult:
+    async def execute(self, agent_id: UUID, candidate_id: UUID) -> RunSearchAgentResult:
         agent = await self._agent_repo.get_by_id(agent_id)
-        if not agent:
+        if not agent or agent.candidate_id != candidate_id:
             raise NotFoundError(
                 code="search_agent_not_found",
                 details=f"SearchAgent {agent_id} not found.",

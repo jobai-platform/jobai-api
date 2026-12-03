@@ -72,3 +72,46 @@ async def test_list_applications_returns_403_for_another_candidate(
 
     assert response.status_code == 403
     assert response.json()["code"] == "candidate_access_forbidden"
+
+
+@pytest.mark.asyncio
+async def test_application_isolation_between_candidates(
+    client,
+    db_session,
+    create_user_in_db,
+    jwt_service,
+):
+    candidate_a = await create_user_in_db(email="application-owner@example.com", password="secret")
+    candidate_b = await create_user_in_db(email="application-attacker@example.com", password="secret")
+    job = await _create_job(db_session)
+    token_a = jwt_service.create_access_token(subject=str(candidate_a.id), extra={"role": "user"})
+    token_b = jwt_service.create_access_token(subject=str(candidate_b.id), extra={"role": "user"})
+
+    created = await client.post(
+        "/api/v1/applications/",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"job_posting_id": str(job.id), "cover_letter": "Candidate A application."},
+    )
+    assert created.status_code == 201
+    application_id = created.json()["id"]
+
+    own_read = await client.get(
+        f"/api/v1/applications/{application_id}",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert own_read.status_code == 200
+    assert own_read.json()["candidate_id"] == str(candidate_a.id)
+
+    cross_read = await client.get(
+        f"/api/v1/applications/{application_id}",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert cross_read.status_code == 403
+    assert cross_read.json()["code"] == "candidate_access_forbidden"
+
+    cross_list = await client.get(
+        f"/api/v1/applications/candidate/{candidate_a.id}",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert cross_list.status_code == 403
+    assert cross_list.json()["code"] == "candidate_access_forbidden"

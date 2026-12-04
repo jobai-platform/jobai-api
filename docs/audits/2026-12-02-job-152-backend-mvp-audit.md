@@ -1,14 +1,15 @@
 # Audit backend MVP — JOB-152
 
 Owner: Forge  
-Status: Draft for QA/PO/BO review  
+Status: Refreshed — pending QA/PO/BO acceptance
+Last validated: 2026-12-04
 Source of truth: `app/`, `tests/`, `migrations/`, `docs/`, `../UBIQUITOUS_LANGUAGE.md`, and Linear JOB-152.  
 Scope: backend MVP feature coverage, security, API contracts, bugs, tests and quality gates. No production, Timescale Cloud or production migration changes were made.  
 Related Linear ticket: JOB-152
 
 ## Executive summary
 
-The repository contains implemented slices for Users/Auth, Job Search, an incomplete AI Analysis workstream, Billing and private CV/avatar storage. The local non-integration suite passes (`426 passed, 131 deselected`). The audit found three urgent authorization vulnerabilities and two high-priority payment/storage risks that must be addressed before MVP exposure:
+The repository contains implemented slices for Users/Auth, Job Search, an incomplete AI Analysis workstream, Billing and private CV/avatar storage. The original audit baseline was `426 passed, 131 deselected`; a previously reported snapshot recorded `462 passed, 153 deselected` for the standard suite and `134 passed, 17 failed, 2 skipped, 462 deselected` for integration tests. A fresh replay from the JOB-152 branch is now recorded below. The audit found three urgent authorization vulnerabilities and two high-priority payment/storage risks that must be addressed before MVP exposure:
 
 1. `POST /api/v1/users` is publicly callable and accepts `role` and `is_active`, allowing unauthenticated admin-account creation.
 2. SearchAgent update/delete/run endpoints discard the authenticated Candidate ID and the use cases authorize by agent UUID only, enabling cross-Candidate modification, deletion and execution.
@@ -16,7 +17,7 @@ The repository contains implemented slices for Users/Auth, Job Search, an incomp
 4. Upload endpoints buffer the complete request before enforcing the size limit; CV object keys use the client filename and CV MIME validation trusts the request header.
 5. AI analysis endpoints accept caller-supplied `candidate_id` values without checking the authenticated Candidate, exposing cross-Candidate analysis and match data/actions.
 
-Critical/High findings were converted into child tickets JOB-154, JOB-155, JOB-156, JOB-157 and JOB-159 under JOB-152. No production system was touched.
+Critical/High findings were converted into child tickets JOB-154, JOB-155, JOB-156, JOB-157 and JOB-159 under JOB-152. Follow-up validation work is tracked in JOB-163, JOB-164, JOB-165, JOB-167 and JOB-168. No production system was touched.
 
 Notion was successfully consulted through the supplied Engineering export. It is an adopted technical summary, while the linked Git specifications remain the source of truth for implementation details. The Engineering pages confirm hexagonal/DDD boundaries, Ollama-only AI, internal MCP JWT scope, a 15-minute access-token target, a 10/hour/candidate AI rate limit, mandatory CI quality gates, and that JOB-32 is not complete: infrastructure/orchestration are described as implemented, while application/presentation work and structured observability remain pending. The current repository conflicts with or does not satisfy several of these statements: access tokens default to 60 minutes, the observed CI workflow runs tests but not Ruff/Black/mypy, FastAPI docs remain enabled, and AI route ownership is not enforced. No production system was touched.
 
@@ -25,14 +26,92 @@ Notion was successfully consulted through the supplied Engineering export. It is
 - Read `AGENTS.md`, `../UBIQUITOUS_LANGUAGE.md`, JOB-152 and the backend source/docs.
 - Mapped routes, application use cases, domain entities, infrastructure adapters, migrations and tests.
 - Reviewed the supplied Engineering export: Architecture, Security & Compliance, Bounded Contexts, Design Specs and Testing Strategy. Notion summaries were reconciled against repository code and Git docs; Git remains authoritative where the Notion page says so.
-- `poetry run pytest -q` → **426 passed, 131 deselected**.
-- `poetry run pytest -m integration -q` → blocked by unavailable PostgreSQL at `localhost:5433`; the fixture fails while opening the async connection (`PermissionError: [Errno 1] Operation not permitted`). The run was interrupted after confirming the repeated DB setup failure.
+- Historical baseline: `poetry run pytest -q` → **426 passed, 131 deselected**.
+- Previously reported standard validation snapshot (2026-12-03) → **462 passed, 153 deselected**; retained as historical/reporting context.
+- Previously reported integration validation snapshot (2026-12-03) → **134 passed, 17 failed, 2 skipped, 462 deselected**; retained as historical/reporting context.
+- Fresh standard replay from the JOB-152 branch (2026-12-03) → **450 passed, 146 deselected**.
+- Fresh integration replay from the JOB-152 branch (2026-12-03) → **127 passed, 17 failed, 2 skipped, 450 deselected**.
+- Fresh complete replay from the JOB-152 branch (2026-12-03) → **565 passed, 29 failed, 2 skipped**.
+- Fresh `git diff --check` → **OK**.
+- Fresh architecture import check → **no forbidden import violation detected**.
+- Fresh Ruff validation → **416 errors**; no production correction was engaged.
+- Fresh migration head check → **one head: `c9d2f7a1b4e8`**.
+- Fresh targeted JOB-163/JOB-164-related tests → **3 passed, 2 deselected**.
+- Provenance: the reported validation comment identifies `/Users/rsantos/Lab/jobai/backend-api` but states that the observed branch was `feature/job-163-application-implementer-les-use-cases`, not the JOB-152 branch. It is therefore evidence to qualify, not a fresh JOB-152 execution.
+- Historical integration attempt: `poetry run pytest -m integration -q` was blocked by unavailable PostgreSQL at `localhost:5433`; the fixture failed while opening the async connection (`PermissionError: [Errno 1] Operation not permitted`). This remains historical context only.
 - `poetry run alembic heads` → one head: `c9d2f7a1b4e8`.
 - `poetry run ruff check .` → failed with **430 errors**, including invalid package name `backend-api`, import ordering, unused imports, undefined names in a fake, outdated typing and line-length violations.
 - `poetry run black --check .` → failed; **128 files would be reformatted**.
 - `poetry run mypy .` → failed before analysis because `backend-api` is not a valid Python package name.
 
-The passing test count is useful regression evidence but is not full coverage: integration tests are deselected by default and many presentation/infrastructure tests depend on PostgreSQL.
+### Fresh replay — 2026-12-04
+
+The official repository was verified at `/Users/rsantos/Lab/jobai/backend-api`. The
+working tree was checked out on `feature/job-162-atlas-implementer-le-parcours-profile`,
+not the expected JOB-152 branch. The local branch
+`feature/job-152-audit-backend-mvp-features-manquantes` exists and resolves to the same
+commit (`91118b6e1f6e1af8c4e9dacc16034dc41f230641`), so the results below are valid for
+the same local snapshot but the checkout mismatch remains an evidence caveat. Remote
+branch verification was not available because DNS resolution for `github.com` failed.
+
+- `poetry run pytest -q` → **450 passed, 146 deselected**, exit 0.
+- `poetry run pytest -m integration -q` → **127 passed, 17 failed, 2 skipped, 450 deselected**, exit 1.
+- `poetry run pytest -m "" -q` → **565 passed, 29 failed, 2 skipped**, exit 1.
+- `poetry run ruff check .` → **416 errors**, exit 1.
+- `poetry run alembic heads` → **one head: `c9d2f7a1b4e8`**, exit 0.
+- Architecture/import scan → no forbidden framework imports in `domain` or infrastructure imports in `application`; direct infrastructure imports from presentation remain in `auth_routes.py` and `presentation/security/deps.py`.
+- Layer tests → `tests/domain/`: **145 passed**; `tests/application/`: **164 passed**; `tests/infrastructure/`: **48 passed, 37 deselected**; `tests/presentation/`: **30 passed, 109 deselected**.
+- `git diff --check` → **OK**, exit 0.
+- No production change, commit, push, PR, merge or Linear transition was performed.
+
+The 17 integration failures are reproducible and remain unqualified: six RefreshToken
+repository tests and eleven registration/login/refresh/rate-limit tests. The complete
+suite adds twelve presentation failures covering password reset, billing history and
+Stripe billing routes. Two SQLAlchemy warnings report transactions already
+deassociated from the connection. These failures remain closure blockers until fixed
+or explicitly accepted by the required reviewers.
+
+The passing test count is useful regression evidence but is not full coverage: the fresh integration replay contains 17 failures, while the fresh complete replay contains 29 failures. The previous reported snapshot differs from the fresh JOB-152 replay and must not be used as its substitute.
+
+## Reported validation snapshot and closure gates — 2026-12-03
+
+The following evidence was replayed from `/Users/rsantos/Lab/jobai/backend-api` on the JOB-152 branch on 2026-12-03:
+
+| Check | Result | Closure implication |
+|---|---|---|
+| Standard pytest suite | `450 passed, 146 deselected` | Positive regression signal; not sufficient for full acceptance. |
+| Integration suite | `127 passed, 17 failed, 2 skipped, 450 deselected` | Open gate; QA must qualify or explicitly arbitrate the 17 failures. |
+| Complete suite | `565 passed, 29 failed, 2 skipped` | Open gate; 12 additional failures occur outside the integration marker. |
+| `git diff --check` | OK | No whitespace/diff formatting issue detected. |
+| Architecture import check | No forbidden import violation detected | Positive for the checked branch snapshot. |
+| Ruff | 416 errors | Existing quality debt remains; no correction was included in this audit refresh. |
+| Targeted JOB-163/JOB-164-related tests | `3 passed, 2 deselected` | Narrow positive signal only; does not accept the open dependencies. |
+| Alembic heads | `c9d2f7a1b4e8` (one head) | Head topology is singular; DB upgrade/downgrade smoke tests remain required. |
+
+## Linear traceability snapshot — 2026-12-03
+
+The related Linear records were checked during this review. Their observed statuses are:
+
+| Ticket | Scope | Observed status | Audit implication |
+|---|---|---|---|
+| JOB-154 / JOB-155 / JOB-156 / JOB-157 / JOB-159 | Critical/High security findings | Done | Delivery status is recorded; acceptance of JOB-152 is still gated by QA/PO/BO and replay evidence. |
+| JOB-163 | JobPosting/Application use cases and authorized indexing | In Progress | Open dependency; not accepted for JOB-152. |
+| JOB-164 | SEC-06 indexing and embedding integrity | Backlog | Open dependency; not resolved or risk-accepted. |
+| JOB-165 | BusinessAccount ownership and AI indexing | Backlog | Follow-up remains open. |
+| JOB-167 | JobPosting deletion/restoration and embedding invalidation | Backlog | Product decision and implementation follow-up remain open. |
+| JOB-168 | Users/Auth, refresh-token and rate-limit regressions | Backlog | The 17 reported integration failures remain unaccepted. |
+
+Current closure gates:
+
+- [ ] JOB-163 accepted or explicitly risk-accepted by QA, PO and BO.
+- [ ] JOB-164 / SEC-06 resolved or explicitly risk-accepted.
+- [ ] JOB-165 remains the BusinessAccount ownership follow-up.
+- [ ] JOB-167 records the product decision and implementation plan for JobPosting deletion/restoration.
+- [ ] JOB-168 tracks the Users/Auth/refresh-token/rate-limit regressions observed in the fresh replay.
+- [ ] QA has formally arbitrated the 17 integration failures.
+- [ ] QA, PO and BO have explicitly accepted the audit report.
+
+These gates are not satisfied by `No findings` reviews alone. JOB-152 must not be considered closed while any gate remains open.
 
 ## MVP capability matrix
 
@@ -47,7 +126,7 @@ The passing test count is useful regression evidence but is not full coverage: i
 | SearchAgent | Partial / security blocker | CRUD/run routes and use cases | CRUD exists but ownership is not enforced on mutations. JOB-155. |
 | Freemium/Pro/Enterprise rules | Partial | billing domain and subscription use cases | Plans and Freemium provisioning exist; explicit SearchAgent/application quotas need end-to-end tests. |
 | AIAnalysis / MatchScore | Partial / JOB-32 incomplete | Notion Bounded Contexts and Design Specs; AI routes, LangGraph pipeline, Ollama adapters, vector migrations | Notion explicitly says application/presentation and observability work remain pending. The repository contains related artifacts, but JOB-32 cannot be accepted as complete; ownership and PII-sanitization gaps remain. |
-| Embeddings/vector storage | Partial / environment-dependent | Timescale adapter and migration `aac3238ce036` | Requires PostgreSQL/pgvector/Timescale validation; integration suite could not run locally. |
+| Embeddings/vector storage | Partial / environment-dependent | Timescale adapter and migration `aac3238ce036` | Fresh integration execution reached the database but the suite remains red; PostgreSQL/pgvector/Timescale migration smoke tests are still required. |
 | Billing checkout/webhooks/history | Partial / security blocker | Stripe routes/gateway, billing docs/tests | Webhook signature verification exists; checkout return URLs are caller-controlled. JOB-156. |
 | Billing profile/customer portal | Partial | billing profile routes/models/docs | Read models exist; complete portal endpoint and frontend contract are not evidenced in the backend route inventory. |
 | CV/avatar storage | Partial / security blocker | storage ports, S3 adapter, upload use cases/routes | Private access and avatar signatures exist; CV signature, buffering and filename handling need hardening. JOB-157. |
@@ -95,4 +174,4 @@ The passing test count is useful regression evidence but is not full coverage: i
 
 Do not expose the MVP to untrusted Candidates until JOB-154, JOB-155 and JOB-159 are fixed and their cross-account tests pass. Complete JOB-156 and JOB-157 before enabling billing and user file uploads. JOB-32 remains incomplete until its pending application, presentation, observability and security acceptance criteria are validated. The remaining quality-gate and configuration issues can be delivered immediately after these security blockers, but integration validation is required before accepting the backend as production-ready.
 
-Required reviewers for handoff: **QA, PO and BO**. JOB-152 must remain out of `Done` until all three explicitly accept the report and the Critical/High child tickets are reviewed.
+Required reviewers for handoff: **QA, PO and BO**. JOB-152 must remain out of `Done` until all three explicitly accept the report, the Critical/High child tickets are reviewed, the 17 integration failures are arbitrated, and the closure status is reconciled in Linear.

@@ -22,6 +22,7 @@ python -m pip install \
   "pydantic>=2.11.9,<3.0.0" \
   "sqlalchemy>=2.0.43,<3.0.0" \
   "asyncpg>=0.30.0,<0.31.0" \
+  "psycopg[binary]>=3.2,<4.0" \
   "marshmallow>=4.0.1,<5.0.0" \
   "bcrypt>=5.0.0,<6.0.0" \
   "httpx>=0.28.1,<0.29.0" \

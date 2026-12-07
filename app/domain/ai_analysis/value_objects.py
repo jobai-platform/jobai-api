@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
+from hashlib import sha256
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,17 +25,29 @@ class MatchScore:
             if not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number, got {type(value).__name__}")
             if not 0.0 <= value <= 1.0:
-                raise ValueError(
-                    f"{name} must be between 0.0 and 1.0, got {value}"
-                )
+                raise ValueError(f"{name} must be between 0.0 and 1.0, got {value}")
 
         if not isinstance(self.explanation, str):
             raise TypeError(f"explanation must be a string, got {type(self.explanation).__name__}")
 
 
 @dataclass(frozen=True, slots=True)
+class EmbeddingFingerprint:
+    """Content identity used to prevent stale or poisoned JobPosting embeddings."""
+
+    value: str
+
+    @classmethod
+    def from_text(cls, text: str) -> "EmbeddingFingerprint":
+        normalized = text.strip()
+        if not normalized:
+            raise ValueError("Embedding text cannot be empty")
+        return cls(sha256(normalized.encode("utf-8")).hexdigest())
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderConfig:
-    embedding_provider: str # "ollama", "openai+, etc.
+    embedding_provider: str  # "ollama", "openai+, etc.
     llm_provider: str
     ollama_base_url: str = "http://localhost:11434"
     ollama_embedding_model: str = "nomic-embed-text"

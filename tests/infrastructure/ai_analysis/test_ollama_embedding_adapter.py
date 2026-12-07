@@ -1,5 +1,7 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
 from app.infrastructure.ai.ollama_embedding_adapter import OllamaEmbeddingAdapter
 
 
@@ -51,4 +53,20 @@ async def test_generate_embedding_handles_api_error(adapter: OllamaEmbeddingAdap
         mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with pytest.raises(RuntimeError, match="Ollama API error"):
+            await adapter.generate_embedding("test")
+
+
+@pytest.mark.asyncio
+async def test_generate_embedding_maps_timeout_to_service_unavailable(adapter: OllamaEmbeddingAdapter) -> None:
+    import httpx
+
+    with patch("app.infrastructure.ai.ollama_embedding_adapter.httpx.AsyncClient") as mock_client_cls:
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
+        mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+        from app.domain.common.exceptions import ServiceUnavailableError
+
+        with pytest.raises(ServiceUnavailableError, match="embedding_provider_unavailable"):
             await adapter.generate_embedding("test")

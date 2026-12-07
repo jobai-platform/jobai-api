@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import text, select, delete as sql_delete
+from sqlalchemy import delete as sql_delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +10,11 @@ from app.application.ai_analysis.ports import (
     SimilarityResult,
     VectorStorePort,
 )
-from app.infrastructure.persistence.models.embeddings import CandidateEmbeddingModel, JobEmbeddingModel
+from app.domain.common.exceptions import ServiceUnavailableError
+from app.infrastructure.persistence.models.embeddings import (
+    CandidateEmbeddingModel,
+    JobEmbeddingModel,
+)
 
 
 class TimescaleVectorStoreAdapter(VectorStorePort):
@@ -32,7 +36,13 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
                 set_={"vector": vector, "extra_metadata": metadata, "indexed_at": text("NOW()")},
             )
         )
-        await self._session.execute(stmt)
+        try:
+            await self._session.execute(stmt)
+        except (TimeoutError, ConnectionError, OSError) as exc:
+            raise ServiceUnavailableError(
+                code="vector_store_unavailable",
+                details="The vector store is temporarily unavailable.",
+            ) from exc
 
     async def upsert_job(
         self,
@@ -42,18 +52,34 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
     ) -> None:
         stmt = (
             insert(JobEmbeddingModel)
-            .values(job_posting_id=job_posting_id, vector=vector, extra_metadata=metadata)
+            .values(
+                job_posting_id=job_posting_id,
+                business_account_id=metadata.get("business_account_id"),
+                description_fingerprint=metadata.get("description_fingerprint"),
+                vector=vector,
+                extra_metadata=metadata,
+            )
             .on_conflict_do_update(
                 index_elements=["job_posting_id"],
-                set_={"vector": vector, "extra_metadata": metadata, "indexed_at": text("NOW()")},
+                set_={
+                    "business_account_id": metadata.get("business_account_id"),
+                    "description_fingerprint": metadata.get("description_fingerprint"),
+                    "vector": vector,
+                    "extra_metadata": metadata,
+                    "indexed_at": text("NOW()"),
+                },
             )
         )
-        await self._session.execute(stmt)
+        try:
+            await self._session.execute(stmt)
+        except (TimeoutError, ConnectionError, OSError) as exc:
+            raise ServiceUnavailableError(
+                code="vector_store_unavailable",
+                details="The vector store is temporarily unavailable.",
+            ) from exc
 
     async def get_candidate(self, candidate_id: UUID) -> CandidateEmbedding | None:
-        stmt = select(CandidateEmbeddingModel).where(
-            CandidateEmbeddingModel.candidate_id == candidate_id
-        )
+        stmt = select(CandidateEmbeddingModel).where(CandidateEmbeddingModel.candidate_id == candidate_id)
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         if model is None:
@@ -65,9 +91,7 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
         )
 
     async def get_job(self, job_posting_id: UUID) -> JobEmbedding | None:
-        stmt = select(JobEmbeddingModel).where(
-            JobEmbeddingModel.job_posting_id == job_posting_id
-        )
+        stmt = select(JobEmbeddingModel).where(JobEmbeddingModel.job_posting_id == job_posting_id)
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         if model is None:
@@ -75,7 +99,13 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
         return JobEmbedding(
             job_posting_id=model.job_posting_id,
             vector=model.vector,
-            metadata=model.extra_metadata or {},
+            metadata={
+                **(model.extra_metadata or {}),
+                "business_account_id": (
+                    str(model.business_account_id) if model.business_account_id is not None else None
+                ),
+                "description_fingerprint": model.description_fingerprint,
+            },
         )
 
     async def search_similar_jobs(
@@ -85,7 +115,8 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
         filters: dict | None = None,
     ) -> list[SimilarityResult]:
         vector_str = "[" + ",".join(map(str, query_vector)) + "]"
-        query = text("""
+        query = text(
+            """
             SELECT
                 job_posting_id,
                 1 - (vector <=> :query_vector::vector(768)) AS similarity,
@@ -93,11 +124,11 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
             FROM public.job_embeddings
             ORDER BY vector <=> :query_vector::vector(768)
             LIMIT :top_k
-        """)
+        """
+        )
         result = await self._session.execute(query, {"query_vector": vector_str, "top_k": top_k})
         return [
-            SimilarityResult(id=row[0], similarity_score=row[1], metadata=row[2] or {})
-            for row in result.fetchall()
+            SimilarityResult(id=row[0], similarity_score=row[1], metadata=row[2] or {}) for row in result.fetchall()
         ]
 
     async def search_similar_candidates(
@@ -107,7 +138,8 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
         filters: dict | None = None,
     ) -> list[SimilarityResult]:
         vector_str = "[" + ",".join(map(str, query_vector)) + "]"
-        query = text("""
+        query = text(
+            """
             SELECT
                 candidate_id,
                 1 - (vector <=> :query_vector::vector(768)) AS similarity,
@@ -115,21 +147,17 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
             FROM public.candidate_embeddings
             ORDER BY vector <=> :query_vector::vector(768)
             LIMIT :top_k
-        """)
+        """
+        )
         result = await self._session.execute(query, {"query_vector": vector_str, "top_k": top_k})
         return [
-            SimilarityResult(id=row[0], similarity_score=row[1], metadata=row[2] or {})
-            for row in result.fetchall()
+            SimilarityResult(id=row[0], similarity_score=row[1], metadata=row[2] or {}) for row in result.fetchall()
         ]
 
     async def delete_candidate(self, candidate_id: UUID) -> None:
-        stmt = sql_delete(CandidateEmbeddingModel).where(
-            CandidateEmbeddingModel.candidate_id == candidate_id
-        )
+        stmt = sql_delete(CandidateEmbeddingModel).where(CandidateEmbeddingModel.candidate_id == candidate_id)
         await self._session.execute(stmt)
 
     async def delete_job(self, job_posting_id: UUID) -> None:
-        stmt = sql_delete(JobEmbeddingModel).where(
-            JobEmbeddingModel.job_posting_id == job_posting_id
-        )
+        stmt = sql_delete(JobEmbeddingModel).where(JobEmbeddingModel.job_posting_id == job_posting_id)
         await self._session.execute(stmt)

@@ -627,6 +627,7 @@ def get_embedding_port() -> EmbeddingPort:
     return OllamaEmbeddingAdapter(
         base_url=settings.OLLAMA_BASE_URL,
         model=settings.OLLAMA_EMBEDDING_MODEL,
+        timeout=settings.OLLAMA_TIMEOUT,
     )
 
 
@@ -643,6 +644,7 @@ def get_langgraph_pipeline(session: DbSession) -> AIAnalysisPipelinePort:
     embedding = OllamaEmbeddingAdapter(
         base_url=settings.OLLAMA_BASE_URL,
         model=settings.OLLAMA_EMBEDDING_MODEL,
+        timeout=settings.OLLAMA_TIMEOUT,
     )
     return LangGraphPipelineAdapter(session=session, llm=llm, embedding_port=embedding)
 

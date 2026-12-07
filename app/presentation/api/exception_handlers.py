@@ -12,11 +12,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import settings
 from app.domain.common.exceptions import (
     AppError,
-    NotFoundError,
-    ConflictError,
-    UnauthorizedError,
-    ForbiddenError,
     BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnauthorizedError,
     ValidationError,
 )
 
@@ -53,27 +54,49 @@ def setup_exception_handlers(app: FastAPI) -> None:
     # -------------------------
     @app.exception_handler(BadRequestError)
     async def handle_bad_request(_: Request, exc: BadRequestError):
-        return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content=_payload_from_app_error(exc))
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=_payload_from_app_error(exc),
+        )
 
     @app.exception_handler(UnauthorizedError)
     async def handle_unauthorized(_: Request, exc: UnauthorizedError):
-        return JSONResponse(status_code=status.HTTP_401_UNAUTHORIZED, content=_payload_from_app_error(exc))
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content=_payload_from_app_error(exc),
+        )
 
     @app.exception_handler(ForbiddenError)
     async def handle_forbidden(_: Request, exc: ForbiddenError):
-        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=_payload_from_app_error(exc))
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content=_payload_from_app_error(exc),
+        )
 
     @app.exception_handler(NotFoundError)
     async def handle_not_found(_: Request, exc: NotFoundError):
-        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content=_payload_from_app_error(exc))
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=_payload_from_app_error(exc),
+        )
 
     @app.exception_handler(ConflictError)
     async def handle_conflict(_: Request, exc: ConflictError):
-        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=_payload_from_app_error(exc))
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=_payload_from_app_error(exc),
+        )
 
     @app.exception_handler(ValidationError)
     async def handle_validation_error(_: Request, exc: ValidationError):
         return JSONResponse(status_code=422, content=_payload_from_app_error(exc))
+
+    @app.exception_handler(ServiceUnavailableError)
+    async def handle_service_unavailable(_: Request, exc: ServiceUnavailableError):
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=_payload_from_app_error(exc),
+        )
 
     # -------------------------
     # FastAPI/Pydantic validation
@@ -82,8 +105,14 @@ def setup_exception_handlers(app: FastAPI) -> None:
     async def handle_request_validation_error(_: Request, exc: RequestValidationError):
         # Pydantic v2 puts exception objects in ctx — convert them to strings for JSON serialisation
         errors = [
-            {**e, "ctx": {k: str(v) if isinstance(v, Exception) else v for k, v in e["ctx"].items()}}
-            if "ctx" in e else e
+            (
+                {
+                    **e,
+                    "ctx": {k: str(v) if isinstance(v, Exception) else v for k, v in e["ctx"].items()},
+                }
+                if "ctx" in e
+                else e
+            )
             for e in exc.errors()
         ]
         return JSONResponse(

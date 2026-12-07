@@ -109,6 +109,25 @@ async def get_me(
     return to_user_read(user)
 
 
+@router.patch(
+    "/me",
+    status_code=status.HTTP_200_OK,
+    summary="Update current user",
+    description="Update personal data for the currently authenticated user.",
+    response_model=UserRead,
+)
+async def update_me(
+    current_user_id: Annotated[UUID, Depends(get_current_user_id)],
+    payload: UserUpdate,
+    service: UserServiceDep,
+) -> UserRead:
+    updated_user = await service.update_user(
+        user_id=current_user_id,
+        partial_candidate=to_domain_user(payload, user_id=current_user_id),
+    )
+    return to_user_read(updated_user)
+
+
 @router.post(
     "/me/avatar",
     response_model=AvatarUploadResponse,

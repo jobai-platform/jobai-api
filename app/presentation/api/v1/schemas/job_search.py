@@ -47,6 +47,31 @@ class JobSearchResponse(BaseModel):
     has_results: bool
 
 
+class JobPostingResponse(BaseModel):
+    id: UUID
+    external_id: str
+    source: str
+    business_account_id: UUID | None = None
+    title: str
+    company: str
+    location: str
+    description: str
+    url: str
+    apply_url: str | None = None
+    company_url: str | None = None
+    posted_at: date | None = None
+    is_remote: bool | None = None
+    job_type: str | None = None
+    insights: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
+    skills: list[str]
+    created_at: datetime | None = None
+    deleted_at: datetime | None = None
+    is_deleted: bool
+
+
 class CreateApplicationRequest(BaseModel):
     job_posting_id: UUID
     cover_letter: str | None = Field(default=None, max_length=10000)

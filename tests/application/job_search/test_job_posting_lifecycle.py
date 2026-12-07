@@ -153,3 +153,19 @@ async def test_lifecycle_audit_records_success_result(caplog):
 
     assert "job_posting_lifecycle_audit" in caplog.text
     assert "result=success" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_restore_audit_records_timestamp(caplog):
+    job = make_job()
+    job.soft_delete(datetime(2026, 12, 7, tzinfo=UTC))
+
+    with caplog.at_level(logging.INFO):
+        await RestoreJobPostingUseCase(
+            job_posting_repo=InMemoryJobPostingRepository([job]),
+            authorizer=FakeLifecycleAuthorizer(),
+        ).execute(job.id, actor_id=uuid4())
+
+    restore_record = next(record.message for record in caplog.records if "action=restore" in record.message)
+    assert "restored_at=" in restore_record
+    assert "result=success" in restore_record

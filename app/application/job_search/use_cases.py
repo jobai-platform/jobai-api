@@ -1,7 +1,7 @@
 import logging
 
 from app.application.job_search.dto import JobSearchResult
-from app.application.job_search.ports import JobScraperGateway, JobPostingRepository
+from app.application.job_search.ports import JobPostingRepository, JobScraperGateway
 from app.domain.job_search.entities import JobPosting
 from app.domain.job_search.value_objects import JobSearchQuery, ScrapedJob
 

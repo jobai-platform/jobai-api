@@ -58,6 +58,7 @@ from app.application.job_search.job_posting_lifecycle_use_cases import (
     RestoreJobPostingUseCase,
     SoftDeleteJobPostingUseCase,
 )
+from app.application.job_search.job_posting_read_use_cases import GetJobPostingUseCase
 from app.application.job_search.ports import (
     ApplicationRepository,
     JobPostingEmbeddingInvalidator,
@@ -657,6 +658,16 @@ def get_restore_job_posting_use_case(
     return RestoreJobPostingUseCase(job_posting_repo=job_posting_repository, authorizer=authorizer)
 
 
+def get_get_job_posting_use_case(
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
+    authorizer: Annotated[
+        JobPostingLifecycleAuthorizer,
+        Depends(get_job_posting_lifecycle_authorizer),
+    ],
+) -> GetJobPostingUseCase:
+    return GetJobPostingUseCase(job_posting_repo=job_posting_repository, authorizer=authorizer)
+
+
 def get_job_posting_index_authorizer(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
     business_account_repository: Annotated[
@@ -798,6 +809,10 @@ SoftDeleteJobPostingDep = Annotated[
 RestoreJobPostingDep = Annotated[
     RestoreJobPostingUseCase,
     Depends(get_restore_job_posting_use_case),
+]
+GetJobPostingDep = Annotated[
+    GetJobPostingUseCase,
+    Depends(get_get_job_posting_use_case),
 ]
 CreateSearchAgentDep = Annotated[
     CreateSearchAgentUseCase,

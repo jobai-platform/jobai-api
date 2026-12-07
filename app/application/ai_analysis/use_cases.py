@@ -20,6 +20,7 @@ from app.domain.ai_analysis.services.model_router import ModelRouter
 from app.domain.ai_analysis.value_objects import EmbeddingFingerprint
 from app.domain.common.exceptions import (
     BadRequestError,
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     ServiceUnavailableError,
@@ -281,6 +282,11 @@ class IndexJobPostingUseCase:
             raise NotFoundError(
                 code="job_posting_not_found",
                 details=f"JobPosting {command.job_posting_id} not found.",
+            )
+        if job_posting.is_deleted:
+            raise ConflictError(
+                code="job_posting_deleted",
+                details="Deleted JobPostings cannot be indexed.",
             )
         await self._authorizer.authorize(current_user_id, command.job_posting_id)
         normalized_description = command.description.strip()

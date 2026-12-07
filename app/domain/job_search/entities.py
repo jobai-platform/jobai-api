@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Optional
 from uuid import UUID
 
@@ -41,6 +41,26 @@ class JobPosting:
     # Internal tracking
     id: Optional[UUID] = None
     created_at: Optional[datetime] = None
+    deleted_at: Optional[datetime] = None
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+    def soft_delete(self, deleted_at: datetime | None = None) -> None:
+        """Mark the JobPosting as deleted without removing its history."""
+        if self.is_deleted:
+            raise ValueError("JobPosting is already deleted")
+        timestamp = deleted_at or datetime.now(UTC)
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("deleted_at must be timezone-aware")
+        self.deleted_at = timestamp
+
+    def restore(self) -> None:
+        """Restore a previously soft-deleted JobPosting."""
+        if not self.is_deleted:
+            raise ValueError("JobPosting is not deleted")
+        self.deleted_at = None
 
     def is_salary_available(self) -> bool:
         """Returns True if at least a min or max salary is specified."""

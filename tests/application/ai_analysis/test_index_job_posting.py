@@ -1,9 +1,15 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
 from app.application.ai_analysis.use_cases import IndexJobPostingCommand, IndexJobPostingUseCase
-from app.domain.common.exceptions import BadRequestError, NotFoundError, ServiceUnavailableError
+from app.domain.common.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from app.domain.job_search.entities import JobPosting
 from tests.fakes.ai_analysis.fake_embedding_port import FakeEmbeddingPort
 from tests.fakes.ai_analysis.fake_job_posting_index_authorizer import FakeJobPostingIndexAuthorizer
@@ -197,5 +203,24 @@ async def test_index_job_posting_rejects_unknown_job():
                 job_posting_id=uuid4(),
                 description="Senior Python developer needed. FastAPI, PostgreSQL required.",
             ),
+            current_user_id=uuid4(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_index_job_posting_rejects_deleted_job():
+    job_id = uuid4()
+    job = make_job(job_id)
+    job.soft_delete(datetime.now(UTC))
+    use_case = IndexJobPostingUseCase(
+        job_posting_repo=InMemoryJobPostingRepository([job]),
+        authorizer=FakeJobPostingIndexAuthorizer(),
+        embedding=FakeEmbeddingPort(),
+        vector_store=FakeVectorStore(),
+    )
+
+    with pytest.raises(ConflictError, match="deleted"):
+        await use_case.execute(
+            IndexJobPostingCommand(job_posting_id=job_id, description=job.description),
             current_user_id=uuid4(),
         )

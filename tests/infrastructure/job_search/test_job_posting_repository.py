@@ -1,5 +1,5 @@
 import pytest
-from datetime import date
+from datetime import UTC, date, datetime
 
 from app.domain.job_search.entities import JobPosting
 from app.infrastructure.persistence.repositories.job_posting_sqlalchemy import (
@@ -98,3 +98,30 @@ async def test_upsert_deduplication_same_external_id_different_source(db_session
     assert found_li is not None
     assert found_in is not None
     assert found_li.id != found_in.id
+
+
+@pytest.mark.asyncio
+async def test_soft_delete_hides_job_from_search_but_preserves_internal_read(db_session):
+    repo = JobPostingSQLAlchemyRepository(session=db_session)
+    job = await repo.upsert(make_job_posting(external_id="soft_delete"))
+    deleted_at = datetime(2026, 12, 7, tzinfo=UTC)
+
+    await repo.soft_delete(job.id, deleted_at)
+
+    internal = await repo.get_by_id(job.id)
+    visible = await repo.search(query="Senior Python")
+    assert internal is not None
+    assert internal.deleted_at == deleted_at
+    assert all(posting.id != job.id for posting in visible)
+
+
+@pytest.mark.asyncio
+async def test_restore_returns_job_to_search(db_session):
+    repo = JobPostingSQLAlchemyRepository(session=db_session)
+    job = await repo.upsert(make_job_posting(external_id="restore"))
+    await repo.soft_delete(job.id, datetime(2026, 12, 7, tzinfo=UTC))
+
+    await repo.restore(job.id)
+
+    visible = await repo.search(query="Senior Python")
+    assert any(posting.id == job.id for posting in visible)

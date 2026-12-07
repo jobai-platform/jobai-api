@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from app.application.job_search.ports import JobPostingRepository
@@ -40,6 +41,18 @@ class InMemoryJobPostingRepository(JobPostingRepository):
             raise ValueError("JobPosting must have an id for this fake")
         self._postings[job_posting.id] = job_posting
         return job_posting
+
+    async def soft_delete(self, job_posting_id: UUID, deleted_at: datetime) -> bool:
+        posting = self._postings[job_posting_id]
+        if posting.is_deleted:
+            return False
+        return True
+
+    async def restore(self, job_posting_id: UUID) -> bool:
+        posting = self._postings[job_posting_id]
+        if not posting.is_deleted:
+            return False
+        return True
 
     async def list_by_candidate(self, candidate_id: UUID, limit: int = 50, offset: int = 0) -> list[JobPosting]:
         return list(self._postings.values())[offset : offset + limit]

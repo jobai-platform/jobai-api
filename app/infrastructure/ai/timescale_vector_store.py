@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import delete as sql_delete, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.ai_analysis.ports import (
@@ -10,14 +11,16 @@ from app.application.ai_analysis.ports import (
     SimilarityResult,
     VectorStorePort,
 )
-from app.domain.common.exceptions import ServiceUnavailableError
+from app.application.job_search.ports import JobPostingEmbeddingInvalidator
+from app.domain.common.exceptions import ConflictError, ServiceUnavailableError
 from app.infrastructure.persistence.models.embeddings import (
     CandidateEmbeddingModel,
     JobEmbeddingModel,
 )
+from app.infrastructure.persistence.models.job_posting import JobPostingModel
 
 
-class TimescaleVectorStoreAdapter(VectorStorePort):
+class TimescaleVectorStoreAdapter(VectorStorePort, JobPostingEmbeddingInvalidator):
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -50,29 +53,40 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
         vector: list[float],
         metadata: dict,
     ) -> None:
-        stmt = (
-            insert(JobEmbeddingModel)
-            .values(
-                job_posting_id=job_posting_id,
-                business_account_id=metadata.get("business_account_id"),
-                description_fingerprint=metadata.get("description_fingerprint"),
-                vector=vector,
-                extra_metadata=metadata,
-            )
-            .on_conflict_do_update(
-                index_elements=["job_posting_id"],
-                set_={
-                    "business_account_id": metadata.get("business_account_id"),
-                    "description_fingerprint": metadata.get("description_fingerprint"),
-                    "vector": vector,
-                    "extra_metadata": metadata,
-                    "indexed_at": text("NOW()"),
-                },
-            )
-        )
         try:
+            deleted_at = await self._session.execute(
+                select(JobPostingModel.deleted_at)
+                .where(JobPostingModel.id == job_posting_id)
+                .with_for_update()
+            )
+            if deleted_at.scalar_one_or_none() is not None:
+                raise ConflictError(
+                    code="job_posting_deleted",
+                    details="Deleted JobPostings cannot be indexed.",
+                )
+
+            stmt = (
+                insert(JobEmbeddingModel)
+                .values(
+                    job_posting_id=job_posting_id,
+                    business_account_id=metadata.get("business_account_id"),
+                    description_fingerprint=metadata.get("description_fingerprint"),
+                    vector=vector,
+                    extra_metadata=metadata,
+                )
+                .on_conflict_do_update(
+                    index_elements=["job_posting_id"],
+                    set_={
+                        "business_account_id": metadata.get("business_account_id"),
+                        "description_fingerprint": metadata.get("description_fingerprint"),
+                        "vector": vector,
+                        "extra_metadata": metadata,
+                        "indexed_at": text("NOW()"),
+                    },
+                )
+            )
             await self._session.execute(stmt)
-        except (TimeoutError, ConnectionError, OSError) as exc:
+        except (SQLAlchemyError, TimeoutError, ConnectionError, OSError) as exc:
             raise ServiceUnavailableError(
                 code="vector_store_unavailable",
                 details="The vector store is temporarily unavailable.",
@@ -122,6 +136,11 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
                 1 - (vector <=> :query_vector::vector(768)) AS similarity,
                 metadata
             FROM public.job_embeddings
+            WHERE NOT EXISTS (
+                SELECT 1 FROM public.job_postings
+                WHERE public.job_postings.id = public.job_embeddings.job_posting_id
+                  AND public.job_postings.deleted_at IS NOT NULL
+            )
             ORDER BY vector <=> :query_vector::vector(768)
             LIMIT :top_k
         """
@@ -160,4 +179,13 @@ class TimescaleVectorStoreAdapter(VectorStorePort):
 
     async def delete_job(self, job_posting_id: UUID) -> None:
         stmt = sql_delete(JobEmbeddingModel).where(JobEmbeddingModel.job_posting_id == job_posting_id)
-        await self._session.execute(stmt)
+        try:
+            await self._session.execute(stmt)
+        except (SQLAlchemyError, TimeoutError, ConnectionError, OSError) as exc:
+            raise ServiceUnavailableError(
+                code="vector_store_unavailable",
+                details="The vector store is temporarily unavailable.",
+            ) from exc
+
+    async def invalidate(self, job_posting_id: UUID) -> None:
+        await self.delete_job(job_posting_id)

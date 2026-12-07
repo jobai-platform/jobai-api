@@ -54,8 +54,14 @@ from app.application.job_search.application_use_cases import (
     GetApplicationUseCase,
     ListCandidateApplicationsUseCase,
 )
+from app.application.job_search.job_posting_lifecycle_use_cases import (
+    RestoreJobPostingUseCase,
+    SoftDeleteJobPostingUseCase,
+)
 from app.application.job_search.ports import (
     ApplicationRepository,
+    JobPostingEmbeddingInvalidator,
+    JobPostingLifecycleAuthorizer,
     JobPostingRepository,
     JobScraperGateway,
     SearchAgentRepository,
@@ -429,14 +435,33 @@ def get_create_application_use_case(
 
 def get_get_application_use_case(
     application_repository: Annotated[ApplicationRepository, Depends(get_application_repository)],
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
 ) -> GetApplicationUseCase:
-    return GetApplicationUseCase(application_repository)
+    return GetApplicationUseCase(application_repository, job_posting_repository)
 
 
 def get_list_candidate_applications_use_case(
     application_repository: Annotated[ApplicationRepository, Depends(get_application_repository)],
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
 ) -> ListCandidateApplicationsUseCase:
-    return ListCandidateApplicationsUseCase(application_repository)
+    return ListCandidateApplicationsUseCase(application_repository, job_posting_repository)
+
+
+def get_job_posting_lifecycle_authorizer(
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+    business_account_repository: Annotated[
+        BusinessAccountRepository,
+        Depends(get_business_account_repository),
+    ],
+) -> JobPostingLifecycleAuthorizer:
+    from app.infrastructure.job_search.job_posting_lifecycle_authorizer import (
+        BusinessAccountJobPostingLifecycleAuthorizer,
+    )
+
+    return BusinessAccountJobPostingLifecycleAuthorizer(
+        user_repository,
+        business_account_repository,
+    )
 
 
 def get_search_jobs_use_case(
@@ -607,6 +632,31 @@ def get_vector_store(session: DbSession) -> VectorStorePort:
     return TimescaleVectorStoreAdapter(session=session)
 
 
+def get_soft_delete_job_posting_use_case(
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
+    authorizer: Annotated[
+        JobPostingLifecycleAuthorizer,
+        Depends(get_job_posting_lifecycle_authorizer),
+    ],
+    vector_store: Annotated[JobPostingEmbeddingInvalidator, Depends(get_vector_store)],
+) -> SoftDeleteJobPostingUseCase:
+    return SoftDeleteJobPostingUseCase(
+        job_posting_repo=job_posting_repository,
+        authorizer=authorizer,
+        embedding_invalidator=vector_store,
+    )
+
+
+def get_restore_job_posting_use_case(
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
+    authorizer: Annotated[
+        JobPostingLifecycleAuthorizer,
+        Depends(get_job_posting_lifecycle_authorizer),
+    ],
+) -> RestoreJobPostingUseCase:
+    return RestoreJobPostingUseCase(job_posting_repo=job_posting_repository, authorizer=authorizer)
+
+
 def get_job_posting_index_authorizer(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
     business_account_repository: Annotated[
@@ -740,6 +790,14 @@ GetApplicationDep = Annotated[GetApplicationUseCase, Depends(get_get_application
 ListCandidateApplicationsDep = Annotated[
     ListCandidateApplicationsUseCase,
     Depends(get_list_candidate_applications_use_case),
+]
+SoftDeleteJobPostingDep = Annotated[
+    SoftDeleteJobPostingUseCase,
+    Depends(get_soft_delete_job_posting_use_case),
+]
+RestoreJobPostingDep = Annotated[
+    RestoreJobPostingUseCase,
+    Depends(get_restore_job_posting_use_case),
 ]
 CreateSearchAgentDep = Annotated[
     CreateSearchAgentUseCase,

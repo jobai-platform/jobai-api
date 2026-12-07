@@ -19,6 +19,14 @@ class Application:
     status: ApplicationStatus
     cover_letter: str | None = None
     created_at: datetime | None = None
+    job_posting_deleted_at: datetime | None = None
+
+    @property
+    def is_job_posting_deleted(self) -> bool:
+        return self.job_posting_deleted_at is not None
+
+    def mark_job_posting_deleted(self, deleted_at: datetime) -> None:
+        self.job_posting_deleted_at = deleted_at
 
     @classmethod
     def submit(

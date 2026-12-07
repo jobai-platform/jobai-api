@@ -9,6 +9,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.job_search.ports import JobPostingRepository
+from app.domain.common.exceptions import ConflictError
 from app.domain.job_search.entities import JobPosting
 from app.infrastructure.persistence.models.job_posting import JobPostingModel
 
@@ -171,12 +172,28 @@ class JobPostingSQLAlchemyRepository(JobPostingRepository):
                     "skills_raw": _skills_to_raw(job.skills),
                     "updated_at": __import__("sqlalchemy").func.now(),
                 },
+                where=JobPostingModel.deleted_at.is_(None),
             )
             .returning(JobPostingModel)
         )
         result = await self.session.execute(stmt)
         # Note: commit is handled at the outer layer (dependency)
-        model = result.scalar_one()
+        model = result.scalar_one_or_none()
+        if model is None:
+            existing = await self.get_by_external_id(job.external_id, job.source)
+            if existing is None:
+                raise RuntimeError("JobPosting upsert lost its persistence result")
+            if existing.is_deleted:
+                raise ConflictError(
+                    code="job_posting_deleted",
+                    details="A deleted JobPosting cannot be modified by ingestion.",
+                )
+            logger.info(
+                "Skipped upsert for soft-deleted JobPosting external_id=%s and source=%s",
+                job.external_id,
+                job.source,
+            )
+            return existing
         logger.info(
             "JobPosting upserted external_id=%s and source=%s",
             job.external_id,

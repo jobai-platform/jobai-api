@@ -1,8 +1,13 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
-from app.core.dependency import get_restore_job_posting_use_case, get_soft_delete_job_posting_use_case
+from app.core.dependency import (
+    get_get_job_posting_use_case,
+    get_restore_job_posting_use_case,
+    get_soft_delete_job_posting_use_case,
+)
 from app.domain.job_search.entities import JobPosting
 from app.main import app
 
@@ -123,3 +128,35 @@ async def test_delete_and_restore_job_posting_expose_lifecycle_contract(ai_clien
     assert restore_response.status_code == 204
     assert delete_use_case.calls == [(job_posting_id, actor_id)]
     assert restore_use_case.calls == [(job_posting_id, actor_id)]
+
+
+@pytest.mark.asyncio
+async def test_get_job_posting_exposes_deleted_state_to_authorized_user(ai_client, auth_headers_for):
+    class FakeReadUseCase:
+        async def execute(self, job_posting_id, *, actor_id):
+            job = JobPosting(
+                id=job_posting_id,
+                external_id="job-1",
+                source="linkedin",
+                title="Backend Engineer",
+                company="Acme",
+                location="Geneva",
+                description="Build APIs with Python.",
+                url="https://example.com/jobs/1",
+                deleted_at=datetime(2026, 12, 7, tzinfo=UTC),
+            )
+            return job
+
+    read_use_case = FakeReadUseCase()
+    app.dependency_overrides[get_get_job_posting_use_case] = lambda: read_use_case
+    actor_id = uuid4()
+    job_posting_id = uuid4()
+
+    response = await ai_client.get(
+        f"/api/v1/jobs/postings/{job_posting_id}",
+        headers=auth_headers_for(actor_id),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_deleted"] is True
+    assert response.json()["deleted_at"] == "2026-12-07T00:00:00Z"

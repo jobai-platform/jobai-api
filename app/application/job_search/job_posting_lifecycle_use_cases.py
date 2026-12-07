@@ -93,6 +93,7 @@ class RestoreJobPostingUseCase:
                 code="job_posting_not_deleted",
                 details="JobPosting is not deleted.",
             )
+        restored_at = datetime.now(UTC)
         try:
             restored = await self._job_posting_repo.restore(job_posting_id)
             if not restored:
@@ -104,13 +105,16 @@ class RestoreJobPostingUseCase:
         except Exception:
             logger.exception(
                 "job_posting_lifecycle_audit action=restore "
-                "job_posting_id=%s actor_id=%s result=failure",
+                "job_posting_id=%s actor_id=%s restored_at=%s result=failure",
                 job_posting_id,
                 actor_id,
+                restored_at.isoformat(),
             )
             raise
         logger.info(
-            "job_posting_lifecycle_audit action=restore job_posting_id=%s actor_id=%s result=success",
+            "job_posting_lifecycle_audit action=restore "
+            "job_posting_id=%s actor_id=%s restored_at=%s result=success",
             job_posting_id,
             actor_id,
+            restored_at.isoformat(),
         )

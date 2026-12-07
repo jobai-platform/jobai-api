@@ -1,6 +1,8 @@
-import pytest
 from datetime import UTC, date, datetime
 
+import pytest
+
+from app.domain.common.exceptions import ConflictError
 from app.domain.job_search.entities import JobPosting
 from app.infrastructure.persistence.repositories.job_posting_sqlalchemy import (
     JobPostingSQLAlchemyRepository,
@@ -53,6 +55,28 @@ async def test_upsert_updates_existing_job_posting(db_session):
 
     assert saved.title == "Lead Python Developer"
     assert saved.insights == "100 applicants"
+
+
+@pytest.mark.asyncio
+async def test_upsert_does_not_rewrite_soft_deleted_job_posting(db_session):
+    repo = JobPostingSQLAlchemyRepository(session=db_session)
+    job = await repo.upsert(make_job_posting(external_id="deleted_ingestion"))
+    await repo.soft_delete(job.id, datetime(2026, 12, 7, tzinfo=UTC))
+
+    with pytest.raises(ConflictError, match="cannot be modified"):
+        await repo.upsert(
+            make_job_posting(
+                external_id="deleted_ingestion",
+                title="Rewritten by scraper",
+                company="Changed company",
+            )
+        )
+
+    saved = await repo.get_by_id(job.id)
+    assert saved is not None
+    assert saved.is_deleted is True
+    assert saved.title == "Senior Python Developer"
+    assert saved.company == "Acme Corp"
 
 
 @pytest.mark.asyncio

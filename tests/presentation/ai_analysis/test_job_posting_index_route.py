@@ -60,3 +60,33 @@ async def test_post_job_posting_index_returns_not_found_for_unknown_job(ai_clien
 
     assert response.status_code == 404
     assert response.json()["code"] == "job_posting_not_found"
+
+
+@pytest.mark.asyncio
+async def test_post_job_posting_index_returns_403_for_unauthorized_owner(
+    ai_client, auth_headers_for, fake_job_posting_repo, fake_job_posting_index_authorizer
+):
+    job_posting_id = uuid4()
+    fake_job_posting_repo.add(
+        JobPosting(
+            id=job_posting_id,
+            external_id="job-unauthorized",
+            source="linkedin",
+            title="Backend Engineer",
+            company="Acme",
+            location="Geneva",
+            description="Build APIs with Python.",
+            url="https://example.com/jobs/unauthorized",
+        )
+    )
+    actor_id = uuid4()
+    fake_job_posting_index_authorizer.authorized_actor_id = uuid4()
+
+    response = await ai_client.post(
+        f"/api/v1/job-postings/{job_posting_id}/index",
+        headers=auth_headers_for(actor_id, role="admin"),
+        json={"description": "Build APIs with Python."},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "job_posting_index_forbidden"

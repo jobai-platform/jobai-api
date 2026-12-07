@@ -17,7 +17,13 @@ from app.domain.ai_analysis.entities import AIAnalysis
 from app.domain.ai_analysis.enums import AnalysisQualityTier, AnalysisStatus
 from app.domain.ai_analysis.ports import EmbeddingPort
 from app.domain.ai_analysis.services.model_router import ModelRouter
-from app.domain.common.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.domain.ai_analysis.value_objects import EmbeddingFingerprint
+from app.domain.common.exceptions import (
+    BadRequestError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +113,7 @@ class AnalyzeJobDescriptionUseCase:
         )
 
         # Strip markdown code fences if the LLM wraps JSON in ```json ... ```
-        clean = (
-            response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        )
+        clean = response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
 
         try:
             # json.loads() parses a str — not json.load() which needs a file
@@ -135,9 +139,7 @@ class GetAnalysisUseCase:
         _ensure_candidate_access(analysis.candidate_id, current_user_id)
         return analysis
 
-    async def find_by_candidate(
-        self, candidate_id: UUID, current_user_id: UUID, limit: int = 20
-    ) -> list[AIAnalysis]:
+    async def find_by_candidate(self, candidate_id: UUID, current_user_id: UUID, limit: int = 20) -> list[AIAnalysis]:
         _ensure_candidate_access(candidate_id, current_user_id)
         return await self._repo.find_by_candidate(candidate_id, limit=limit)
 
@@ -158,9 +160,7 @@ class ComputeMatchScoreUseCase:
 
     async def execute(self, command: ComputeMatchScoreCommand, current_user_id: UUID) -> AIAnalysis:
         _ensure_candidate_access(command.candidate_id, current_user_id)
-        existing = await self._repo.find_by_candidate_and_job(
-            command.candidate_id, command.job_posting_id
-        )
+        existing = await self._repo.find_by_candidate_and_job(command.candidate_id, command.job_posting_id)
 
         _terminal_or_inflight = (
             AnalysisStatus.COMPLETED,
@@ -283,18 +283,45 @@ class IndexJobPostingUseCase:
                 details=f"JobPosting {command.job_posting_id} not found.",
             )
         await self._authorizer.authorize(current_user_id, command.job_posting_id)
-        if command.description.strip() != job_posting.description.strip():
+        normalized_description = command.description.strip()
+        if normalized_description != job_posting.description.strip():
             raise BadRequestError(
                 code="job_posting_description_mismatch",
                 details="The submitted description does not match the persisted JobPosting.",
             )
-        vector = await self._embedding.generate_embedding(command.description)
+        fingerprint = EmbeddingFingerprint.from_text(job_posting.description)
+        existing = await self._vector_store.get_job(command.job_posting_id)
+        if (
+            existing is not None
+            and existing.metadata.get("description_fingerprint") == fingerprint.value
+        ):
+            return
+
+        try:
+            vector = await self._embedding.generate_embedding(normalized_description)
+        except (TimeoutError, ConnectionError, OSError) as exc:
+            raise ServiceUnavailableError(
+                code="embedding_provider_unavailable",
+                details="The embedding provider is temporarily unavailable.",
+            ) from exc
         metadata = {
             **command.metadata,
             "job_posting_id": str(job_posting.id),
             "source": job_posting.source,
+            "business_account_id": (
+                str(job_posting.business_account_id)
+                if job_posting.business_account_id is not None
+                else None
+            ),
+            "description_fingerprint": fingerprint.value,
         }
-        await self._vector_store.upsert_job(command.job_posting_id, vector, metadata)
+        try:
+            await self._vector_store.upsert_job(command.job_posting_id, vector, metadata)
+        except (TimeoutError, ConnectionError, OSError) as exc:
+            raise ServiceUnavailableError(
+                code="vector_store_unavailable",
+                details="The vector store is temporarily unavailable.",
+            ) from exc
 
 
 class GetCandidateJobMatchesUseCase:
@@ -315,8 +342,7 @@ class GetCandidateJobMatchesUseCase:
             raise NotFoundError(
                 code="candidate_embedding_not_found",
                 details=(
-                    f"Candidate {candidate_id} has no indexed embedding. "
-                    "Call IndexCandidateProfileUseCase first."
+                    f"Candidate {candidate_id} has no indexed embedding. " "Call IndexCandidateProfileUseCase first."
                 ),
             )
         return await self._vector_store.search_similar_jobs(

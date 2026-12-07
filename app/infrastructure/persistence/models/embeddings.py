@@ -1,9 +1,9 @@
-import uuid
 from datetime import datetime
+import uuid
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
+from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.functions import func
 
@@ -33,9 +33,7 @@ class CandidateEmbeddingModel(Base):
     )
     vector: Mapped[list] = mapped_column(Vector(768), nullable=False)
     extra_metadata: Mapped[dict] = mapped_column("metadata", JSONB, nullable=True, default=dict)
-    indexed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class JobEmbeddingModel(Base):
@@ -58,8 +56,13 @@ class JobEmbeddingModel(Base):
         ForeignKey(f"{DB_SCHEMA}.job_postings.id", ondelete="CASCADE"),
         nullable=False,
     )
+    business_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{DB_SCHEMA}.business_accounts.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    description_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     vector: Mapped[list] = mapped_column(Vector(768), nullable=False)
     extra_metadata: Mapped[dict] = mapped_column("metadata", JSONB, nullable=True, default=dict)
-    indexed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

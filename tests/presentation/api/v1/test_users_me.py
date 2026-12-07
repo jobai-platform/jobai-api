@@ -61,6 +61,65 @@ async def test_get_me_returns_current_user(client, create_user_in_db, jwt_servic
 
 
 @pytest.mark.asyncio
+async def test_update_me_allows_candidate_to_change_personal_data(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(
+        email="update-me@example.com",
+        password="securepassword",
+        first_name="Ada",
+        last_name="Lovelace",
+        username="ada.lovelace",
+        role="user",
+    )
+    token = jwt_service.create_access_token(
+        subject=str(user.id),
+        extra={"role": "user", "email": user.email},
+    )
+
+    response = await client.patch(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "first_name": "Ada",
+            "last_name": "Byron",
+            "username": "ada.byron",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["id"] == str(user.id)
+    assert data["last_name"] == "Byron"
+    assert data["username"] == "ada.byron"
+
+    refreshed = await client.get(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert refreshed.status_code == 200
+    assert refreshed.json()["last_name"] == "Byron"
+
+
+@pytest.mark.asyncio
+async def test_update_me_does_not_allow_target_user_id_override(client, create_user_in_db, jwt_service):
+    user = await create_user_in_db(email="self@example.com", password="securepassword", role="user")
+    other_user = await create_user_in_db(email="other@example.com", password="securepassword", role="user")
+    token = jwt_service.create_access_token(
+        subject=str(user.id),
+        extra={"role": "user", "email": user.email},
+    )
+
+    response = await client.patch(
+        f"/api/v1/users/{other_user.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"last_name": "Changed"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_permissions"
+
+
+@pytest.mark.asyncio
 async def test_upload_my_avatar_returns_201(client, create_user_in_db, jwt_service):
     user = await create_user_in_db(email="avatar-me@example.com", password="securepassword")
     token = jwt_service.create_access_token(subject=str(user.id), extra={"role": "user", "email": user.email})

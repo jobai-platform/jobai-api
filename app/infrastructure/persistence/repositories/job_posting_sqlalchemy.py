@@ -1,8 +1,11 @@
+from datetime import datetime
 import logging
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.job_search.ports import JobPostingRepository
@@ -32,8 +35,9 @@ def _to_domain(model: JobPostingModel) -> JobPosting:
         salary_min=model.salary_min,
         salary_max=model.salary_max,
         salary_currency=model.salary_currency,
-        skills=tuple(model.skills_raw.split(",")) if model.skills_raw else (),
+        skills=tuple(model.skills_raw.split(",")) if model.skills_raw else (),  # type: ignore[arg-type]
         created_at=model.created_at,
+        deleted_at=model.deleted_at,
     )
 
 
@@ -76,7 +80,9 @@ class JobPostingSQLAlchemyRepository(JobPostingRepository):
         location: str | None = None,
         limit: int = 20,
     ) -> list[JobPosting]:
-        stmt = select(JobPostingModel).order_by(JobPostingModel.posted_at.desc().nullslast())
+        stmt = select(JobPostingModel).where(JobPostingModel.deleted_at.is_(None)).order_by(
+            JobPostingModel.posted_at.desc().nullslast()
+        )
 
         if query:
             pattern = f"%{query}%"
@@ -94,6 +100,34 @@ class JobPostingSQLAlchemyRepository(JobPostingRepository):
         stmt = stmt.limit(max(1, min(limit, 100)))
         result = await self.session.execute(stmt)
         return [_to_domain(model) for model in result.scalars().all()]
+
+    async def soft_delete(self, job_posting_id: UUID, deleted_at: datetime) -> bool:
+        result = cast(
+            CursorResult,
+            await self.session.execute(
+                update(JobPostingModel)
+                .where(
+                    JobPostingModel.id == job_posting_id,
+                    JobPostingModel.deleted_at.is_(None),
+                )
+                .values(deleted_at=deleted_at)
+            ),
+        )
+        return result.rowcount == 1
+
+    async def restore(self, job_posting_id: UUID) -> bool:
+        result = cast(
+            CursorResult,
+            await self.session.execute(
+                update(JobPostingModel)
+                .where(
+                    JobPostingModel.id == job_posting_id,
+                    JobPostingModel.deleted_at.is_not(None),
+                )
+                .values(deleted_at=None)
+            ),
+        )
+        return result.rowcount == 1
 
     async def upsert(self, job: JobPosting) -> JobPosting:
         stmt = (

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from uuid import UUID
 
 from app.domain.job_search.application import Application
@@ -85,6 +86,14 @@ class JobPostingRepository(ABC):
         """
         raise NotImplementedError()
 
+    @abstractmethod
+    async def soft_delete(self, job_posting_id: UUID, deleted_at: datetime) -> bool:
+        raise NotImplementedError()
+
+    @abstractmethod
+    async def restore(self, job_posting_id: UUID) -> bool:
+        raise NotImplementedError()
+
 
     @abstractmethod
     async def list_by_candidate(
@@ -107,12 +116,19 @@ class JobPostingRepository(ABC):
         self,
         candidate_id: UUID,
     ) -> int:
-        """
-        Count new job postings found since the candidate's last search.
-        Used by SearchAgent to notify candidates of new opportunities.
-        :param candidate_id: Candidate user ID.
-        :return: Number of new job postings.
-        """
+        """Count new JobPostings found since the Candidate's last search."""
+        raise NotImplementedError()
+
+
+class JobPostingLifecycleAuthorizer(ABC):
+    @abstractmethod
+    async def authorize(self, actor_id: UUID, job_posting: JobPosting) -> None:
+        raise NotImplementedError()
+
+
+class JobPostingEmbeddingInvalidator(ABC):
+    @abstractmethod
+    async def invalidate(self, job_posting_id: UUID) -> None:
         raise NotImplementedError()
 
 

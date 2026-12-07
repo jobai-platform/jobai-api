@@ -2,7 +2,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.dependency import get_restore_job_posting_use_case, get_soft_delete_job_posting_use_case
 from app.domain.job_search.entities import JobPosting
+from app.main import app
 
 
 @pytest.mark.asyncio
@@ -90,3 +92,34 @@ async def test_post_job_posting_index_returns_403_for_unauthorized_owner(
 
     assert response.status_code == 403
     assert response.json()["code"] == "job_posting_index_forbidden"
+
+
+@pytest.mark.asyncio
+async def test_delete_and_restore_job_posting_expose_lifecycle_contract(ai_client, auth_headers_for):
+    class FakeLifecycleUseCase:
+        def __init__(self):
+            self.calls = []
+
+        async def execute(self, job_posting_id, *, actor_id):
+            self.calls.append((job_posting_id, actor_id))
+
+    delete_use_case = FakeLifecycleUseCase()
+    restore_use_case = FakeLifecycleUseCase()
+    app.dependency_overrides[get_soft_delete_job_posting_use_case] = lambda: delete_use_case
+    app.dependency_overrides[get_restore_job_posting_use_case] = lambda: restore_use_case
+    actor_id = uuid4()
+    job_posting_id = uuid4()
+
+    delete_response = await ai_client.delete(
+        f"/api/v1/jobs/postings/{job_posting_id}",
+        headers=auth_headers_for(actor_id),
+    )
+    restore_response = await ai_client.post(
+        f"/api/v1/jobs/postings/{job_posting_id}/restore",
+        headers=auth_headers_for(actor_id),
+    )
+
+    assert delete_response.status_code == 204
+    assert restore_response.status_code == 204
+    assert delete_use_case.calls == [(job_posting_id, actor_id)]
+    assert restore_use_case.calls == [(job_posting_id, actor_id)]

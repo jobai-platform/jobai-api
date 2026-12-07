@@ -73,10 +73,13 @@ class SearchJobsUseCase:
         jobs = await self.scraper.search_jobs(query)
 
         persisted: list[JobPosting] = []
+        visible_jobs: list[ScrapedJob] = []
         for job in jobs:
             job_entity = _to_job_posting(job)
             saved = await self.job_posting_repo.upsert(job_entity)
-            persisted.append(saved)
+            if not saved.is_deleted:
+                persisted.append(saved)
+                visible_jobs.append(job)
 
         logger.info(
             "SearchJobsUseCase: scraped=%d persisted=%d "
@@ -85,11 +88,11 @@ class SearchJobsUseCase:
         )
 
         return JobSearchResult(
-            jobs=jobs,
-            total=len(jobs),
+            jobs=visible_jobs,
+            total=len(visible_jobs),
             keywords=keywords,
             location=location,
-            source=jobs[0].source if jobs else "unknown",
+            source=visible_jobs[0].source if visible_jobs else "unknown",
         )
 
     async def get_detail(self, *, job_id: str) -> ScrapedJob | None:

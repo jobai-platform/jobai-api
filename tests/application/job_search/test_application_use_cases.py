@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -97,6 +98,23 @@ async def test_duplicate_application_is_rejected():
 
 
 @pytest.mark.asyncio
+async def test_application_creation_is_rejected_for_deleted_job():
+    job = make_job()
+    job.soft_delete(datetime.now(UTC))
+    candidate_id = uuid4()
+    use_case = CreateApplicationUseCase(
+        job_posting_repo=InMemoryJobPostingRepository([job]),
+        application_repo=InMemoryApplicationRepository(),
+    )
+
+    with pytest.raises(ConflictError, match="deleted"):
+        await use_case.execute(
+            CreateApplicationCommand(candidate_id=candidate_id, job_posting_id=job.id),
+            current_user_id=candidate_id,
+        )
+
+
+@pytest.mark.asyncio
 async def test_get_application_rejects_cross_candidate_access():
     job = make_job()
     candidate_id = uuid4()
@@ -111,6 +129,30 @@ async def test_get_application_rejects_cross_candidate_access():
 
     with pytest.raises(ForbiddenError):
         await GetApplicationUseCase(applications).execute(created.id, current_user_id=uuid4())
+
+
+@pytest.mark.asyncio
+async def test_candidate_can_read_application_with_deleted_job_marked():
+    job = make_job()
+    candidate_id = uuid4()
+    applications = InMemoryApplicationRepository()
+    application = await CreateApplicationUseCase(
+        job_posting_repo=InMemoryJobPostingRepository([job]),
+        application_repo=applications,
+    ).execute(
+        CreateApplicationCommand(candidate_id=candidate_id, job_posting_id=job.id),
+        current_user_id=candidate_id,
+    )
+    job.soft_delete(datetime.now(UTC))
+    job_repo = InMemoryJobPostingRepository([job])
+
+    result = await GetApplicationUseCase(applications, job_repo).execute(
+        application.id,
+        current_user_id=candidate_id,
+    )
+
+    assert result.is_job_posting_deleted is True
+    assert result.job_posting_deleted_at == job.deleted_at
 
 
 @pytest.mark.asyncio

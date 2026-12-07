@@ -1,4 +1,5 @@
-# tests/application/job_search/test_search_jobs_use_case.py
+from datetime import UTC, datetime
+
 import pytest
 
 from app.application.job_search.use_cases import SearchJobsUseCase
@@ -87,6 +88,27 @@ async def test_search_jobs_returns_empty_when_no_results():
     assert result.has_results is False
     assert result.source == "unknown"
     assert len(repo.upserted) == 0
+
+
+@pytest.mark.asyncio
+async def test_search_jobs_does_not_return_deleted_job_posting():
+    class DeletedAwareRepository(FakeJobPostingRepository):
+        async def upsert(self, job):
+            job.deleted_at = datetime.now(UTC)
+            self.upserted.append(job)
+            return job
+
+    repo = DeletedAwareRepository()
+    use_case = SearchJobsUseCase(
+        scraper=FakeJobScraperGateway(jobs=[make_scraped_job(job_id="deleted")]),
+        job_posting_repo=repo,
+    )
+
+    result = await use_case.execute(keywords="Python", location="Geneva")
+
+    assert result.jobs == []
+    assert result.total == 0
+    assert result.has_results is False
 
 
 @pytest.mark.asyncio

@@ -2,11 +2,11 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.dependency import SearchJobsDep
+from app.core.dependency import RestoreJobPostingDep, SearchJobsDep, SoftDeleteJobPostingDep
 from app.presentation.api.mappers.job_search_mapper import to_job_search_response
-from app.presentation.api.v1.schemas.job_search import JobSearchResponse, JobSearchRequest
+from app.presentation.api.v1.schemas.job_search import JobSearchRequest, JobSearchResponse
 from app.presentation.security.deps import get_current_user_id
 
 logger = logging.getLogger(__name__)
@@ -61,3 +61,29 @@ async def search_jobs(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Job scraper temporarily unavailable. Please try again later.",
         )
+
+
+@router.delete(
+    "/postings/{job_posting_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Soft-delete a JobPosting",
+)
+async def soft_delete_job_posting(
+    job_posting_id: UUID,
+    current_user_id: CurrentUserIdDep,
+    use_case: SoftDeleteJobPostingDep,
+) -> None:
+    await use_case.execute(job_posting_id, actor_id=current_user_id)
+
+
+@router.post(
+    "/postings/{job_posting_id}/restore",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Restore a deleted JobPosting",
+)
+async def restore_job_posting(
+    job_posting_id: UUID,
+    current_user_id: CurrentUserIdDep,
+    use_case: RestoreJobPostingDep,
+) -> None:
+    await use_case.execute(job_posting_id, actor_id=current_user_id)

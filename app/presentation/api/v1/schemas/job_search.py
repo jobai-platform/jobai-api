@@ -59,6 +59,8 @@ class ApplicationResponse(BaseModel):
     status: ApplicationStatus
     cover_letter: str | None = None
     created_at: datetime | None = None
+    is_job_posting_deleted: bool = False
+    job_posting_deleted_at: datetime | None = None
 
     @classmethod
     def from_domain(cls, application: Application) -> "ApplicationResponse":
@@ -69,6 +71,8 @@ class ApplicationResponse(BaseModel):
             status=application.status,
             cover_letter=application.cover_letter,
             created_at=application.created_at,
+            is_job_posting_deleted=application.is_job_posting_deleted,
+            job_posting_deleted_at=application.job_posting_deleted_at,
         )
 
 

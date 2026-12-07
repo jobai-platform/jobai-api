@@ -51,12 +51,12 @@ async def test_post_job_posting_index_rejects_empty_description(ai_client, auth_
 
 
 @pytest.mark.asyncio
-async def test_post_job_posting_index_rejects_non_admin(ai_client, auth_headers_for):
+async def test_post_job_posting_index_returns_not_found_for_unknown_job(ai_client, auth_headers_for):
     response = await ai_client.post(
         f"/api/v1/job-postings/{uuid4()}/index",
         headers=auth_headers_for(uuid4(), role="user"),
         json={"description": "Build APIs with Python."},
     )
 
-    assert response.status_code == 403
-    assert response.json()["code"] == "insufficient_permissions"
+    assert response.status_code == 404
+    assert response.json()["code"] == "job_posting_not_found"

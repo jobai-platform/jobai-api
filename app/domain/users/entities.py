@@ -14,6 +14,16 @@ class CandidateRole(str, Enum):
 
 
 @dataclass(slots=True)
+class BusinessAccount:
+    id: UUID
+    name: str
+    owner_user_id: UUID
+    is_active: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+@dataclass(slots=True)
 class Candidate:
     id: UUID
     email: Email

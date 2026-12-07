@@ -4,8 +4,14 @@ from datetime import datetime
 from uuid import UUID
 
 from app.domain.common.deletion import DeletionInfo
-from app.domain.users.entities import Candidate
+from app.domain.users.entities import BusinessAccount, Candidate
 from app.domain.users.value_objects import Email
+
+
+class BusinessAccountRepository(ABC):
+    @abstractmethod
+    async def get_by_id(self, business_account_id: UUID) -> BusinessAccount | None:
+        raise NotImplementedError()
 
 
 class UserRepository(ABC):

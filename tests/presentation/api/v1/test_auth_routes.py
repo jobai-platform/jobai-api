@@ -128,7 +128,7 @@ async def test_login_returns_refresh_token_in_cookie_and_not_in_body(client, cre
     et NE PAS l'inclure dans le corps de la réponse JSON.
     """
     # Arrange
-    user = await create_user_in_db("login-test@example.com")
+    user = await create_user_in_db("login-test@example.com", password=_VALID_PASSWORD)
     payload = {
         "username": user.email,
         "password": _VALID_PASSWORD,
@@ -187,7 +187,7 @@ async def test_login_returns_401_with_invalid_credentials(client):
 async def test_login_accepts_form_urlencoded(client, create_user_in_db):
     """L'endpoint DOIT accepter le format application/x-www-form-urlencoded (standard OAuth2)."""
     # Arrange
-    user = await create_user_in_db("form-test@example.com")
+    user = await create_user_in_db("form-test@example.com", password=_VALID_PASSWORD)
     payload = {
         "username": user.email,
         "password": _VALID_PASSWORD,

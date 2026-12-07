@@ -11,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.constants.general import DB_SCHEMA
 from app.core.dependency import get_billing_gateway
+from app.core.rate_limiting import limiter
 from app.infrastructure.config.database import Base, get_async_session
 from app.infrastructure.persistence.models.billing_price import BillingPriceModel
 from app.infrastructure.persistence.models.user import UserModel
 from app.infrastructure.security.jwt_service import JWTService
+from app.infrastructure.security.password_service import PasswordServiceAdapter
 from app.main import app
 from tests.fakes.billing.fake_billing_gateway import FakeBillingGateway
 
@@ -29,6 +31,14 @@ DB_DEPENDENT_FIXTURES = frozenset(
         "freemium_price_in_db",
     }
 )
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter() -> None:
+    """Keep the in-memory limiter isolated between integration tests."""
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -125,7 +135,7 @@ async def create_user_in_db(db_session: AsyncSession):
             username=username,
             first_name=first_name,
             last_name=last_name,
-            hashed_password=(f"fakehashed-{password}" if password else None),
+            hashed_password=(PasswordServiceAdapter().hash_password(password) if password else None),
             role=role,
             is_active=is_active,
             stripe_customer_id=stripe_customer_id,

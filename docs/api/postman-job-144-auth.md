@@ -57,7 +57,7 @@ username=candidate@example.com&password=SecurePass1!
 | Status | Cas | Body |
 |---|---|---|
 | 200 | Authentification réussie | `{ "access_token": "...", "token_type": "Bearer" }` |
-| 401 | Identifiants invalides | `{ "code": "invalid_credentials", "detail": "Invalid credentials" }` |
+| 401 | Identifiants invalides | `{ "code": "invalid_credentials", "detail": "Invalid email or password" }` |
 
 ```bash
 curl --request POST "{{base_url}}/api/v1/auth/token" \

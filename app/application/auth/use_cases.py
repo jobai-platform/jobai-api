@@ -153,7 +153,7 @@ class AuthService:
         ):
             raise UnauthorizedError(
                 code="invalid_credentials",
-                details="Invalid credentials",
+                details="Invalid email or password",
             )
 
         if not user.is_active:

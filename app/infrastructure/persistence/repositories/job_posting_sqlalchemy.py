@@ -17,6 +17,7 @@ def _to_domain(model: JobPostingModel) -> JobPosting:
         id=UUID(str(model.id)),
         external_id=model.external_id,
         source=model.source,
+        business_account_id=model.business_account_id,
         title=model.title,
         company=model.company,
         location=model.location,
@@ -100,6 +101,7 @@ class JobPostingSQLAlchemyRepository(JobPostingRepository):
             .values(
                 external_id=job.external_id,
                 source=job.source,
+                business_account_id=job.business_account_id,
                 title=job.title,
                 company=job.company,
                 location=job.location,
@@ -120,6 +122,7 @@ class JobPostingSQLAlchemyRepository(JobPostingRepository):
                 constraint="uq_job_posting_external_id_source",
                 set_={
                     "title": job.title,
+                    "business_account_id": job.business_account_id,
                     "company": job.company,
                     "location": job.location,
                     "description": job.description,

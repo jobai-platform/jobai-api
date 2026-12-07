@@ -75,13 +75,15 @@ from app.application.users.candidate_profile_use_cases import (
     UpsertCandidateProfileUseCase,
 )
 from app.application.users.cv_use_cases import DeleteCVUseCase, DownloadCVUseCase, UploadCVUseCase
-from app.application.users.ports import UserRepository
+from app.application.users.ports import BusinessAccountRepository, UserRepository
 from app.application.users.use_cases import CreateCandidateWithFreemiumUseCase, UserService
 from app.core.config import settings
 from app.domain.ai_analysis.ports import EmbeddingPort, LLMGatewayPort
 from app.domain.ai_analysis.services.model_router import ModelRouter
 from app.domain.ai_analysis.value_objects import ProviderConfig
-from app.infrastructure.ai.job_posting_index_authorizer import AdminJobPostingIndexAuthorizer
+from app.infrastructure.ai.job_posting_index_authorizer import (
+    BusinessAccountJobPostingIndexAuthorizer,
+)
 from app.infrastructure.billing.stripe_gateway import StripeGateway
 from app.infrastructure.config.database import get_async_session
 from app.infrastructure.email.resend_gateway import ResendEmailSender
@@ -96,6 +98,9 @@ from app.infrastructure.persistence.repositories.billing_price_sqlalchemy import
 )
 from app.infrastructure.persistence.repositories.billing_profile_sqlalchemy import (
     BillingProfileSQLAlchemyRepository,
+)
+from app.infrastructure.persistence.repositories.business_account_sqlalchemy import (
+    BusinessAccountSQLAlchemyRepository,
 )
 from app.infrastructure.persistence.repositories.candidate_profile_sqlalchemy import (
     SQLAlchemyCandidateProfileRepository,
@@ -134,6 +139,10 @@ def get_user_repository(
     session: DbSession,
 ) -> UserRepository:
     return SqlAlchemyUserRepository(session=session)
+
+
+def get_business_account_repository(session: DbSession) -> BusinessAccountRepository:
+    return BusinessAccountSQLAlchemyRepository(session=session)
 
 
 def get_refresh_token_repository(
@@ -600,8 +609,16 @@ def get_vector_store(session: DbSession) -> VectorStorePort:
 
 def get_job_posting_index_authorizer(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+    business_account_repository: Annotated[
+        BusinessAccountRepository, Depends(get_business_account_repository)
+    ],
+    job_posting_repository: Annotated[JobPostingRepository, Depends(get_job_posting_repository)],
 ) -> JobPostingIndexAuthorizer:
-    return AdminJobPostingIndexAuthorizer(user_repository)
+    return BusinessAccountJobPostingIndexAuthorizer(
+        user_repository=user_repository,
+        business_account_repository=business_account_repository,
+        job_posting_repository=job_posting_repository,
+    )
 
 
 def get_embedding_port() -> EmbeddingPort:

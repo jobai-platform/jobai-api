@@ -5,6 +5,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     String,
     Text,
@@ -22,7 +23,8 @@ class JobPostingModel(Base):
     __tablename__ = "job_postings"
     __table_args__ = (
         UniqueConstraint(
-            "external_id", "source",
+            "external_id",
+            "source",
             name="uq_job_posting_external_id_source",
         ),
         Index("ix_job_postings_source", "source"),
@@ -44,6 +46,13 @@ class JobPostingModel(Base):
         UUID(as_uuid=True),
         primary_key=True,
         server_default=func.gen_random_uuid(),
+    )
+
+    business_account_id: Mapped[UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{DB_SCHEMA}.business_accounts.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
     )
 
     external_id: Mapped[str] = mapped_column(

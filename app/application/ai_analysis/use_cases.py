@@ -276,13 +276,13 @@ class IndexJobPostingUseCase:
                 code="empty_job_description",
                 details="description cannot be empty",
             )
-        await self._authorizer.authorize(current_user_id, command.job_posting_id)
         job_posting = await self._job_posting_repo.get_by_id(command.job_posting_id)
         if job_posting is None:
             raise NotFoundError(
                 code="job_posting_not_found",
                 details=f"JobPosting {command.job_posting_id} not found.",
             )
+        await self._authorizer.authorize(current_user_id, command.job_posting_id)
         if command.description.strip() != job_posting.description.strip():
             raise BadRequestError(
                 code="job_posting_description_mismatch",

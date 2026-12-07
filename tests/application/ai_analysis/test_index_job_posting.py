@@ -67,6 +67,28 @@ async def test_index_job_posting_raises_on_empty_description():
 
 
 @pytest.mark.asyncio
+async def test_index_job_posting_checks_existence_before_authorization():
+    authorizer = FakeJobPostingIndexAuthorizer()
+    use_case = IndexJobPostingUseCase(
+        job_posting_repo=InMemoryJobPostingRepository(),
+        authorizer=authorizer,
+        embedding=FakeEmbeddingPort(),
+        vector_store=FakeVectorStore(),
+    )
+
+    with pytest.raises(NotFoundError):
+        await use_case.execute(
+            IndexJobPostingCommand(
+                job_posting_id=uuid4(),
+                description="Senior Python developer needed. FastAPI, PostgreSQL required.",
+            ),
+            current_user_id=uuid4(),
+        )
+
+    assert authorizer.calls == []
+
+
+@pytest.mark.asyncio
 async def test_index_job_posting_stores_metadata():
     vector_store = FakeVectorStore()
     job_id = uuid4()

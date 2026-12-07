@@ -12,7 +12,7 @@ class JobPosting:
     Immutable after creation — updates create new instances.
 
     Ubiquitous Language:
-    - JobPosting  : une offre d'emploi publique
+    - JobPosting  : une offre d'emploi publiée par un BusinessAccount
     - external_id : identifiant côté source (LinkedIn job_id, etc.)
     - source      : plateforme d'origine (linkedin, indeed, jobup…)
     """
@@ -23,6 +23,8 @@ class JobPosting:
     description: str
     url: str
     source: str
+    # Nullable for legacy scraped rows until the product defines their account migration.
+    business_account_id: UUID | None = None
 
     # Optional enrichment
     apply_url: Optional[str] = None

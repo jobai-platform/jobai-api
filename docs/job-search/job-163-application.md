@@ -250,9 +250,22 @@ the persisted actor role, loads the persisted `JobPosting`, rejects unknown
 IDs, and rejects a caller-supplied description that differs from the persisted
 source. The embedding metadata records the JobPosting ID and source.
 
-BusinessAccount ownership is not implemented in this repository: no
-BusinessAccount entity, persistence model, or ownership port exists on the
-branch base. The PO explicitly accepts the admin ingestion boundary as a
-temporary policy for JOB-163. BusinessAccount-scoped indexing is tracked in
-JOB-165 and must replace this policy after the ownership model and migration
-are delivered.
+BusinessAccount ownership was intentionally deferred from JOB-163 and is
+implemented by JOB-165. The indexing route now delegates authorization to the
+application port backed by the persisted BusinessAccount owner; an admin who
+does not own the BusinessAccount is rejected. The legacy admin-only policy is
+therefore superseded for BusinessAccount-linked JobPostings.
+
+### JOB-165 follow-up handoff
+
+- Owner: Forge
+- Status: Implemented on `feature/job-165-businessaccount-ownership-des-jobpostings-et`
+- Source of truth: Linear JOB-165, backend implementation, and migration
+- Scope: BusinessAccount entity/model/repository, JobPosting ownership field,
+  owner-based AI indexing authorization, and not-found ordering
+- Validation: ticket-scoped tests and migration metadata smoke test pass; the
+  full suite retains pre-existing JOB-168 authentication/rate-limit failures
+- Residual decision: legacy scraped JobPostings currently keep a nullable
+  ownership field because no approved product rule assigns historical
+  Candidate-search rows to a BusinessAccount. JOB-167 owns deleted-row
+  lifecycle semantics.
